@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>KPSS Asistanı</title>
+<title>KPSS & YKS Asistanı</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
@@ -64,17 +64,26 @@ th{color:var(--hint);font-weight:500}
 .seg{display:flex;background:var(--bg2);border-radius:10px;padding:3px;gap:3px}
 .seg button{flex:1;background:none;color:var(--text);font-weight:500;padding:8px 4px;font-size:13px}
 .seg button.on{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+#modeSeg{background:var(--bg);margin-top:10px}
+#modeSeg button{font-size:15px;font-weight:700;padding:9px 4px}
+#modeSeg button.on{background:var(--accent);color:var(--accent-text)}
 .ring{width:220px;height:220px;margin:6px auto;position:relative}
 .ring svg{transform:rotate(-90deg)}
 .ring .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .stack>*+*{margin-top:8px}
-.distrow{display:grid;grid-template-columns:110px 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
+.distrow{display:grid;grid-template-columns:120px 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);margin:0}
+.check input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
 </style>
 </head>
 <body>
 <header>
-  <h1>📚 KPSS Asistanı</h1>
+  <h1 id="appTitle">📚 KPSS Asistanı</h1>
   <p id="hello">Puan hesapla, sınava kalan süreyi takip et, konularını bitir.</p>
+  <div class="seg" id="modeSeg">
+    <button data-mode="kpss">KPSS</button>
+    <button data-mode="yks">YKS</button>
+  </div>
 </header>
 
 <main>
@@ -126,21 +135,27 @@ th{color:var(--hint);font-weight:500}
   <div class="card">
     <h2>🧮 Puan Hesaplama</h2>
     <label>Puan türü</label>
-    <select id="ptype" onchange="renderScoreInputs()"></select>
+    <select id="ptype" onchange="onTypeChange()"></select>
     <div id="scoreInputs" class="stack" style="margin-top:10px"></div>
+    <div id="obpBox" class="stack" style="margin-top:12px;display:none">
+      <div><label>Diploma notu (50–100, isteğe bağlı)</label><input type="number" inputmode="decimal" min="50" max="100" step="0.01" id="diploma" placeholder="örn. 85"></div>
+      <label class="check"><input type="checkbox" id="obpHalf"> Geçen yıl bir programa yerleştim (okul puanı yarım eklenir)</label>
+    </div>
   </div>
   <div class="card">
     <div class="result">
       <div><div class="muted">Toplam net</div><div class="big" id="netTotal">0</div></div>
-      <div style="text-align:right"><div class="muted" id="scoreLbl">Tahmini puan</div><div class="big" id="scoreVal">—</div></div>
+      <div style="text-align:right"><div class="muted" id="scoreLbl">Puan</div><div class="big" id="scoreVal">—</div></div>
     </div>
+    <div id="placeLine" class="muted" style="margin-top:8px"></div>
     <div id="netBreak" class="muted" style="margin-top:8px"></div>
+    <div id="allScores" style="margin-top:10px"></div>
     <div style="margin-top:12px"><label>Deneme adı (isteğe bağlı)</label><input id="attName" placeholder="örn. Türkiye Geneli 3" maxlength="30"></div>
     <div class="grid2" style="margin-top:8px">
       <button onclick="saveAttempt()">💾 Denemeye kaydet</button>
       <button class="ghost" onclick="shareScore()">📤 Gruba paylaş</button>
     </div>
-    <p class="muted" style="margin:10px 0 0">⚠️ 4 yanlış 1 doğruyu götürür. Puan, son KPSS'nin (P10 için 2024) istatistikleriyle hesaplanır. Yeni sınavda ortalamalar değişeceği için gerçek puan biraz farklı çıkabilir.</p>
+    <p class="muted" id="scoreNote" style="margin:10px 0 0"></p>
   </div>
 </section>
 
@@ -165,7 +180,7 @@ th{color:var(--hint);font-weight:500}
 <!-- ============ DENEMELER ============ -->
 <section class="tab" id="tab-deneme">
   <div class="card">
-    <h2>📈 Deneme Gelişimi</h2>
+    <h2 id="attTitle">📈 Deneme Gelişimi</h2>
     <div id="chart"></div>
     <div class="grid2" style="margin-top:8px">
       <div><div class="muted">Son puan</div><b id="stLast">—</b></div>
@@ -190,63 +205,129 @@ th{color:var(--hint);font-weight:500}
 
 <script>
 /* =====================================================================
-   AYARLAR — Grubunuza göre burayı düzenleyin
+   AYARLAR
    ===================================================================== */
 const CONFIG = {
-  // BotFather'dan aldığınız Mini App linki (paylaşım mesajında kullanılır)
+  // BotFather'dan alınan Mini App linki (paylaşım mesajında kullanılır)
   APP_LINK: "https://t.me/sayacpuanbot/kpss",
-  // Sınav tarihleri: ÖSYM takvimi açıklanınca GÜNCELLEYİN (format: YYYY-MM-DDTHH:MM)
-  EXAMS: [
-    { id: "lisans",  name: "KPSS Lisans (GY-GK)",     date: "2028-07-16T10:15" },
-    { id: "egitim",  name: "KPSS Eğitim Bilimleri",   date: "2028-07-16T15:45" },
-    { id: "onlisans",name: "KPSS Önlisans",           date: "2028-10-08T10:15" },
-    { id: "orta",    name: "KPSS Ortaöğretim",        date: "2028-10-22T10:15" },
-  ],
 };
 
-/* Puan türleri.  Formül: Puan = taban + Σ (katsayı × net)
-   Katsayılar kpss-puan.hesaplama.net ile aynı sonucu verecek şekilde son sınav verisinden çıkarıldı.
-   [bölüm adı, soru sayısı, net başına katsayı] */
-const SCORE_TYPES = {
-  P3:  { name: "P3 – Lisans (Memurluk)", year: 2026, base: 49.22571, sections: [["Genel Yetenek",60,0.501646],["Genel Kültür",60,0.365939]] },
-  P10: { name: "P10 – Öğretmenlik (GY-GK + Eğitim Bil.)", year: 2024, base: 40.731887, sections: [["Genel Yetenek",60,0.392025],["Genel Kültür",60,0.333457],["Eğitim Bilimleri",80,0.328225]] },
-  P93: { name: "P93 – Önlisans", year: 2026, base: 48.81886, sections: [["Genel Yetenek",60,0.44798],["Genel Kültür",60,0.483677]] },
-  P94: { name: "P94 – Ortaöğretim", year: 2026, base: 48.81946, sections: [["Genel Yetenek",60,0.38125],["Genel Kültür",60,0.481795]] },
-};
+/* Her sınav modu: tarihler, testler, puan türleri, konular.
+   Puan = taban + Σ (katsayı × net). Katsayılar hesaplama.net ile aynı sonucu verecek
+   şekilde son sınav verisinden çıkarıldı.
+   Sınav tarihleri: tentative:true olanlar tahmini, ÖSYM takvimi açıklanınca güncelleyin. */
+const MODES = {
+  kpss: {
+    title: "📚 KPSS Asistanı",
+    exams: [
+      { id: "lisans",  name: "KPSS Lisans (GY-GK)",   date: "2028-07-16T10:15", tentative: true },
+      { id: "egitim",  name: "KPSS Eğitim Bilimleri", date: "2028-07-16T15:45", tentative: true },
+      { id: "onlisans",name: "KPSS Önlisans",         date: "2028-10-08T10:15", tentative: true },
+      { id: "orta",    name: "KPSS Ortaöğretim",      date: "2028-10-22T10:15", tentative: true },
+    ],
+    tests: { gy: ["Genel Yetenek", 60], gk: ["Genel Kültür", 60], eb: ["Eğitim Bilimleri", 80] },
+    types: {
+      P3:  { name: "P3 – Lisans (Memurluk)", year: 2026, base: 49.22571, coef: { gy: 0.501646, gk: 0.365939 } },
+      P10: { name: "P10 – Öğretmenlik (GY-GK + Eğitim Bil.)", year: 2024, base: 40.731887, coef: { gy: 0.392025, gk: 0.333457, eb: 0.328225 } },
+      P93: { name: "P93 – Önlisans", year: 2026, base: 48.81886, coef: { gy: 0.44798, gk: 0.483677 } },
+      P94: { name: "P94 – Ortaöğretim", year: 2026, base: 48.81946, coef: { gy: 0.38125, gk: 0.481795 } },
+    },
+    defaultType: "P3",
+    rule: "Puanın hesaplanması için her testten en az 1 net gerekir.",
+    note: "⚠️ 4 yanlış 1 doğruyu götürür. Puan, son KPSS'nin (P10 için 2024) istatistikleriyle hesaplanır. Yeni sınavda ortalamalar değişeceği için gerçek puan biraz farklı çıkabilir.",
+    dists: {
+      "Genel Yetenek": { groups: ["GY"], foot: "GY + GK birlikte 120 soru · 130 dakika" },
+      "Genel Kültür":  { groups: ["GK"], foot: "GY + GK birlikte 120 soru · 130 dakika" },
+    },
+    subjects: [
+      { name:"Türkçe", group:"GY", q:30, topics:[
+        ["Sözcükte Anlam","2-3"],["Cümlede Anlam","3-4"],["Paragraf (Anlam, Yapı, Tamamlama)","13-15"],
+        ["Ses Bilgisi","1"],["Yapı Bilgisi (Kök-Ek)","1"],["Sözcük Türleri","1-2"],["Cümlenin Ögeleri & Türleri","1-2"],
+        ["Yazım Kuralları","1"],["Noktalama İşaretleri","1"],["Anlatım Bozuklukları","1"],["Sözel Mantık","3-4"]]},
+      { name:"Matematik", group:"GY", q:30, topics:[
+        ["Temel Kavramlar & Sayılar","2-3"],["Bölme-Bölünebilme, EBOB-EKOK","1-2"],["Rasyonel & Ondalık Sayılar","1-2"],
+        ["Basit Eşitsizlik & Mutlak Değer","1"],["Üslü & Köklü Sayılar","1-2"],["Çarpanlara Ayırma, Oran-Orantı","1-2"],
+        ["Denklem Çözme","1"],["Problemler (Sayı, Yaş, Yüzde, Hız, İşçi…)","10-13"],["Kümeler & Fonksiyonlar","1-2"],
+        ["Permütasyon-Kombinasyon-Olasılık","1-2"],["Sayısal Mantık & Tablo-Grafik","5-7"]]},
+      { name:"Tarih", group:"GK", q:27, topics:[
+        ["İslamiyet Öncesi Türk Tarihi","2-3"],["İlk Türk-İslam Devletleri","2-3"],["Osmanlı Siyasi Tarihi (Kuruluş-Yükselme)","2-3"],
+        ["Osmanlı Kültür ve Medeniyeti","2-3"],["Osmanlı Duraklama-Gerileme-Dağılma","2-3"],["Kurtuluş Savaşı Hazırlık Dönemi","2-3"],
+        ["Kurtuluş Savaşı Cepheler & Antlaşmalar","2-3"],["Atatürk İlke ve İnkılapları","3-4"],["Atatürk Dönemi İç & Dış Politika","2"],
+        ["Çağdaş Türk ve Dünya Tarihi","2-3"]]},
+      { name:"Coğrafya", group:"GK", q:18, topics:[
+        ["Coğrafi Konum","1-2"],["Yer Şekilleri & Su Kaynakları","2-3"],["İklim ve Bitki Örtüsü","2"],
+        ["Nüfus ve Yerleşme","2-3"],["Tarım & Hayvancılık","2-3"],["Madenler & Enerji Kaynakları","2"],
+        ["Sanayi, Ulaşım, Ticaret, Turizm","2-3"],["Bölgeler & Projeler","1-2"]]},
+      { name:"Vatandaşlık", group:"GK", q:9, topics:[
+        ["Hukuka Giriş (Temel Kavramlar)","1-2"],["Anayasa Hukuku & 1982 Anayasası","2"],["Temel Hak ve Ödevler","1"],
+        ["Yasama","1-2"],["Yürütme","1-2"],["Yargı","1"],["İdare Hukuku","1-2"]]},
+      { name:"Güncel Bilgiler", group:"GK", q:6, topics:[
+        ["Türkiye & Dünya Gündemi","2-3"],["Uluslararası Kuruluşlar","1"],["Kültür-Sanat-Spor","1-2"],["Bilim-Teknoloji","1"]]},
+    ],
+  },
 
-/* Konu & ortalama soru sayıları (Lisans GY-GK) */
-const SUBJECTS = [
-  { name:"Türkçe", group:"GY", q:30, topics:[
-    ["Sözcükte Anlam","2-3"],["Cümlede Anlam","3-4"],["Paragraf (Anlam, Yapı, Tamamlama)","13-15"],
-    ["Ses Bilgisi","1"],["Yapı Bilgisi (Kök-Ek)","1"],["Sözcük Türleri","1-2"],["Cümlenin Ögeleri & Türleri","1-2"],
-    ["Yazım Kuralları","1"],["Noktalama İşaretleri","1"],["Anlatım Bozuklukları","1"],["Sözel Mantık","3-4"]]},
-  { name:"Matematik", group:"GY", q:30, topics:[
-    ["Temel Kavramlar & Sayılar","2-3"],["Bölme-Bölünebilme, EBOB-EKOK","1-2"],["Rasyonel & Ondalık Sayılar","1-2"],
-    ["Basit Eşitsizlik & Mutlak Değer","1"],["Üslü & Köklü Sayılar","1-2"],["Çarpanlara Ayırma, Oran-Orantı","1-2"],
-    ["Denklem Çözme","1"],["Problemler (Sayı, Yaş, Yüzde, Hız, İşçi…)","10-13"],["Kümeler & Fonksiyonlar","1-2"],
-    ["Permütasyon-Kombinasyon-Olasılık","1-2"],["Sayısal Mantık & Tablo-Grafik","5-7"]]},
-  { name:"Tarih", group:"GK", q:27, topics:[
-    ["İslamiyet Öncesi Türk Tarihi","2-3"],["İlk Türk-İslam Devletleri","2-3"],["Osmanlı Siyasi Tarihi (Kuruluş-Yükselme)","2-3"],
-    ["Osmanlı Kültür ve Medeniyeti","2-3"],["Osmanlı Duraklama-Gerileme-Dağılma","2-3"],["Kurtuluş Savaşı Hazırlık Dönemi","2-3"],
-    ["Kurtuluş Savaşı Cepheler & Antlaşmalar","2-3"],["Atatürk İlke ve İnkılapları","3-4"],["Atatürk Dönemi İç & Dış Politika","2"],
-    ["Çağdaş Türk ve Dünya Tarihi","2-3"]]},
-  { name:"Coğrafya", group:"GK", q:18, topics:[
-    ["Coğrafi Konum","1-2"],["Yer Şekilleri & Su Kaynakları","2-3"],["İklim ve Bitki Örtüsü","2"],
-    ["Nüfus ve Yerleşme","2-3"],["Tarım & Hayvancılık","2-3"],["Madenler & Enerji Kaynakları","2"],
-    ["Sanayi, Ulaşım, Ticaret, Turizm","2-3"],["Bölgeler & Projeler","1-2"]]},
-  { name:"Vatandaşlık", group:"GK", q:9, topics:[
-    ["Hukuka Giriş (Temel Kavramlar)","1-2"],["Anayasa Hukuku & 1982 Anayasası","2"],["Temel Hak ve Ödevler","1"],
-    ["Yasama","1-2"],["Yürütme","1-2"],["Yargı","1"],["İdare Hukuku","1-2"]]},
-  { name:"Güncel Bilgiler", group:"GK", q:6, topics:[
-    ["Türkiye & Dünya Gündemi","2-3"],["Uluslararası Kuruluşlar","1"],["Kültür-Sanat-Spor","1-2"],["Bilim-Teknoloji","1"]]},
-];
+  yks: {
+    title: "🎓 YKS Asistanı",
+    exams: [
+      { id: "tyt", name: "YKS 2027 – TYT", date: "2027-06-19T10:15", tentative: true },
+      { id: "ayt", name: "YKS 2027 – AYT", date: "2027-06-20T10:15", tentative: true },
+      { id: "ydt", name: "YKS 2027 – YDT", date: "2027-06-20T15:45", tentative: true },
+    ],
+    tests: {
+      tytTur: ["TYT Türkçe", 40], tytSos: ["TYT Sosyal Bilimler", 20], tytMat: ["TYT Temel Matematik", 40], tytFen: ["TYT Fen Bilimleri", 20],
+      aytMat: ["AYT Matematik", 40], aytFiz: ["AYT Fizik", 14], aytKim: ["AYT Kimya", 13], aytBio: ["AYT Biyoloji", 13],
+      aytEdb: ["AYT Türk Dili ve Edebiyatı", 24], aytTar1: ["AYT Tarih-1", 10], aytCog1: ["AYT Coğrafya-1", 6],
+      aytTar2: ["AYT Tarih-2", 11], aytCog2: ["AYT Coğrafya-2", 11], aytFel: ["AYT Felsefe Grubu", 12], aytDin: ["AYT Din Kültürü", 6],
+      ydt: ["YDT Yabancı Dil", 80],
+    },
+    types: {
+      TYT: { name: "TYT", year: 2026, base: 150.67862, coef: { tytTur: 2.7138, tytSos: 3.13278, tytMat: 3.24835, tytFen: 2.578595 } },
+      SAY: { name: "SAY – Sayısal", year: 2026, base: 121.660595, coef: { tytTur: 1.23004, tytSos: 1.419945, tytMat: 1.47233, tytFen: 1.16876,
+             aytMat: 3.021095, aytFiz: 2.534725, aytKim: 2.51597, aytBio: 2.614155 } },
+      EA:  { name: "EA – Eşit Ağırlık", year: 2026, base: 123.348015, coef: { tytTur: 1.198675, tytSos: 1.383735, tytMat: 1.43478, tytFen: 1.138955,
+             aytMat: 2.94405, aytEdb: 3.28297, aytTar1: 2.366315, aytCog1: 2.54526 } },
+      SOZ: { name: "SÖZ – Sözel", year: 2026, base: 122.71957, coef: { tytTur: 1.143935, tytSos: 1.320545, tytMat: 1.36926, tytFen: 1.086945,
+             aytEdb: 3.13305, aytTar1: 2.258255, aytCog1: 2.429025, aytTar2: 3.236065, aytCog2: 2.93264, aytFel: 4.203, aytDin: 1.991705 } },
+      DIL: { name: "DİL – Yabancı Dil", year: 2026, base: 109.76708, coef: { tytTur: 1.424785, tytSos: 1.644755, tytMat: 1.70543, tytFen: 1.3538, ydt: 2.585425 } },
+    },
+    defaultType: "TYT",
+    rule: "TYT puanı için Türkçe veya Temel Matematik'ten en az 0,5 net; AYT puanları için ayrıca ilgili AYT testlerinden en az 0,5 net gerekir.",
+    note: "⚠️ 4 yanlış 1 doğruyu götürür. Puanlar 2026 YKS istatistikleriyle hesaplanır. Yerleştirme puanı = ham puan + diploma notu × 5 × 0,12 (geçen yıl yerleştiysen × 0,06).",
+    dists: {
+      "TYT": { groups: ["TYT"], foot: "TYT: 120 soru · 165 dakika" },
+      "AYT": { groups: ["AYT"], foot: "AYT: 160 soru · 180 dakika (herkes kendi alanının testlerini çözer)" },
+    },
+    subjects: [
+      { name:"TYT Türkçe", group:"TYT", q:40, topics:[["Sözcükte Anlam"],["Cümlede Anlam"],["Paragraf"],["Ses Bilgisi"],["Yazım Kuralları"],["Noktalama İşaretleri"],["Sözcükte Yapı"],["Sözcük Türleri"],["Fiiller & Fiilimsiler"],["Cümlenin Ögeleri"],["Cümle Türleri"],["Anlatım Bozuklukları"]]},
+      { name:"TYT Matematik", group:"TYT", q:30, topics:[["Temel Kavramlar & Sayı Basamakları"],["Bölme-Bölünebilme, EBOB-EKOK"],["Rasyonel Sayılar & Ondalık"],["Basit Eşitsizlik & Mutlak Değer"],["Üslü & Köklü Sayılar"],["Çarpanlara Ayırma"],["Oran-Orantı"],["Denklem Çözme"],["Problemler"],["Kümeler & Mantık"],["Fonksiyonlar"],["Polinomlar"],["Permütasyon-Kombinasyon-Olasılık"],["Veri & İstatistik"]]},
+      { name:"TYT Geometri", group:"TYT", q:10, topics:[["Doğruda & Üçgende Açılar"],["Özel Üçgenler"],["Üçgende Alan & Benzerlik"],["Çokgenler & Dörtgenler"],["Çember & Daire"],["Analitik Geometri"],["Katı Cisimler"]]},
+      { name:"TYT Fizik", group:"TYT", q:7, topics:[["Fizik Bilimine Giriş"],["Madde ve Özellikleri"],["Hareket ve Kuvvet"],["İş, Güç, Enerji"],["Isı ve Sıcaklık"],["Elektrostatik & Elektrik"],["Manyetizma"],["Basınç & Kaldırma Kuvveti"],["Dalgalar"],["Optik"]]},
+      { name:"TYT Kimya", group:"TYT", q:7, topics:[["Kimya Bilimi"],["Atom ve Periyodik Sistem"],["Kimyasal Türler Arası Etkileşimler"],["Maddenin Halleri"],["Kimyanın Temel Kanunları & Mol"],["Karışımlar"],["Asitler, Bazlar, Tuzlar"],["Kimya Her Yerde"]]},
+      { name:"TYT Biyoloji", group:"TYT", q:6, topics:[["Canlıların Ortak Özellikleri"],["Canlıların Temel Bileşenleri"],["Hücre"],["Canlıların Sınıflandırılması"],["Hücre Bölünmeleri"],["Kalıtım"],["Ekosistem Ekolojisi"]]},
+      { name:"TYT Tarih", group:"TYT", q:5, topics:[["Tarih ve Zaman"],["İlk Çağ Medeniyetleri & İlk Türk Devletleri"],["İslam Tarihi & Türk-İslam Devletleri"],["Osmanlı Tarihi"],["Kurtuluş Savaşı & Atatürk İlkeleri"]]},
+      { name:"TYT Coğrafya", group:"TYT", q:5, topics:[["Doğa ve İnsan, Harita Bilgisi"],["İklim Bilgisi"],["Yerin Şekillenmesi"],["Nüfus & Yerleşme"],["Bölgeler & Doğal Afetler"]]},
+      { name:"TYT Felsefe", group:"TYT", q:5, topics:[["Felsefeye Giriş"],["Bilgi & Varlık Felsefesi"],["Ahlak & Din Felsefesi"],["Siyaset, Sanat, Bilim Felsefesi"]]},
+      { name:"TYT Din Kültürü", group:"TYT", q:5, topics:[["İnanç & İbadet"],["Hz. Muhammed & Kur'an"],["Ahlak & Değerler"],["İslam Düşüncesinde Yorumlar"]]},
+      { name:"AYT Matematik", group:"AYT", q:30, topics:[["Fonksiyonlar"],["Polinomlar"],["2. Dereceden Denklemler & Karmaşık Sayılar"],["Parabol"],["Eşitsizlikler"],["Üstel & Logaritmik Fonksiyonlar"],["Diziler"],["Trigonometri"],["Limit & Süreklilik"],["Türev"],["İntegral"],["Permütasyon-Kombinasyon-Olasılık"]]},
+      { name:"AYT Geometri", group:"AYT", q:10, topics:[["Üçgenler & Çokgenler"],["Çember & Daire"],["Dönüşüm Geometrisi"],["Analitik Geometri"],["Çemberin Analitik İncelenmesi"],["Katı Cisimler"]]},
+      { name:"AYT Fizik", group:"AYT", q:14, topics:[["Vektörler & Bağıl Hareket"],["Newton'un Hareket Yasaları"],["Atışlar"],["İş-Enerji & İtme-Momentum"],["Tork & Denge"],["Elektrik Alan & Potansiyel"],["Manyetizma & İndüksiyon"],["Alternatif Akım & Transformatörler"],["Çembersel Hareket & Kütle Çekimi"],["Basit Harmonik Hareket"],["Dalga Mekaniği"],["Atom Fiziği & Modern Fizik"]]},
+      { name:"AYT Kimya", group:"AYT", q:13, topics:[["Modern Atom Teorisi"],["Gazlar"],["Sıvı Çözeltiler & Çözünürlük"],["Tepkimelerde Enerji"],["Tepkime Hızı"],["Kimyasal Denge"],["Asit-Baz Dengesi"],["Çözünürlük Dengesi"],["Elektrokimya"],["Organik Kimya"]]},
+      { name:"AYT Biyoloji", group:"AYT", q:13, topics:[["Sinir Sistemi"],["Endokrin Sistem"],["Duyu Organları"],["Destek & Hareket"],["Sindirim"],["Dolaşım & Bağışıklık"],["Solunum"],["Boşaltım"],["Üreme & Gelişim"],["Komünite & Popülasyon Ekolojisi"],["Genden Proteine"],["Canlılarda Enerji Dönüşümleri"],["Bitki Biyolojisi"]]},
+      { name:"AYT Edebiyat", group:"AYT", q:24, topics:[["Şiir Bilgisi & Edebi Sanatlar"],["İslamiyet Öncesi & Geçiş Dönemi"],["Halk Edebiyatı"],["Divan Edebiyatı"],["Tanzimat Edebiyatı"],["Servet-i Fünun & Fecr-i Âti"],["Milli Edebiyat"],["Cumhuriyet Dönemi"],["Edebi Akımlar & Dünya Edebiyatı"]]},
+      { name:"AYT Tarih (1+2)", group:"AYT", q:21, topics:[["İlk ve Orta Çağ Türk-İslam Tarihi"],["Osmanlı Kuruluş & Yükselme"],["Osmanlı Kültür & Medeniyet"],["Osmanlı Gerileme & Dağılma"],["20. Yüzyıl Başında Osmanlı"],["Kurtuluş Savaşı & Cumhuriyet"],["Atatürk Dönemi"],["II. Dünya Savaşı & Soğuk Savaş"],["Yumuşama Dönemi & Küreselleşme"]]},
+      { name:"AYT Coğrafya (1+2)", group:"AYT", q:17, topics:[["Ekosistemler"],["Nüfus Politikaları"],["Türkiye'de Ekonomi"],["Türkiye'nin İşlevsel Bölgeleri"],["Küresel Ortam & Ülkeler"],["Çevre ve Toplum"]]},
+      { name:"AYT Felsefe Grubu", group:"AYT", q:12, topics:[["Felsefe"],["Psikoloji"],["Sosyoloji"],["Mantık"]]},
+      { name:"AYT Din Kültürü", group:"AYT", q:6, topics:[["Dünya ve Ahiret"],["Kur'an'a Göre Hz. Muhammed"],["İnançla İlgili Meseleler"],["Yahudilik, Hristiyanlık & Diğer Dinler"]]},
+    ],
+  },
+};
 
 const QUOTES = [
-  "Bugün çalıştığın her saat, atanma listesindeki bir sıra.",
-  "Paragraf her gün 20 soru — Türkçenin yarısı orada.",
+  "Bugün çalıştığın her saat, hedefine bir adım daha.",
+  "Paragraf her gün 20 soru: Türkçenin yarısı orada.",
   "Az ama her gün. Disiplin motivasyonu yener.",
   "Deneme çözmek kadar, yanlışları analiz etmek de önemli.",
-  "Tarihte kronoloji, coğrafyada harita: ezber değil bağlantı kur.",
+  "Ezber değil bağlantı kur: konular birbirini tamamlar.",
 ];
 
 /* ===================================================================== */
@@ -259,6 +340,9 @@ if (tg && tg.initData !== undefined) {
   if (u?.first_name) document.getElementById("hello").textContent = `Merhaba ${u.first_name}! ${QUOTES[new Date().getDate()%QUOTES.length]}`;
 }
 const haptic = (t="light") => { try { tg?.HapticFeedback?.impactOccurred(t); } catch(e){} };
+const say = (m) => tg?.showAlert ? tg.showAlert(m) : alert(m);
+const esc = s => String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (v, d=3) => v.toFixed(d).replace(".", ",");
 
 /* ---------- Depolama: localStorage + Telegram CloudStorage (cihazlar arası) ---------- */
 const store = {
@@ -279,6 +363,15 @@ const store = {
   }
 };
 
+/* ---------- Mod (KPSS / YKS) ---------- */
+let mode = store.get("mode", "kpss");
+const M = () => MODES[mode];
+const key = (k) => mode === "kpss" ? k : `${k}_${mode}`;   // KPSS eski kayıtlarla uyumlu kalsın
+document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => {
+  if (b.dataset.mode === mode) return;
+  mode = b.dataset.mode; store.set("mode", mode); haptic("medium"); renderMode();
+});
+
 /* ---------- Sekmeler ---------- */
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x===b));
@@ -289,32 +382,31 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 
 /* ---------- Geri sayım ---------- */
 function currentExam(){
-  const sel = store.get("exam", { id: CONFIG.EXAMS[0].id });
+  const ex = M().exams, sel = store.get(key("exam"), { id: ex[0].id });
   if (sel.custom) return { name: "Hedef Sınavım", date: sel.custom };
-  return CONFIG.EXAMS.find(e => e.id===sel.id) || CONFIG.EXAMS[0];
+  return ex.find(e => e.id===sel.id) || ex[0];
 }
 function toggleExamEdit(){
   const el = document.getElementById("examEdit");
   el.style.display = el.style.display==="none" ? "block" : "none";
 }
 function saveExam(){
-  const custom = document.getElementById("customDate").value;
-  store.set("exam", custom ? { custom } : { id: document.getElementById("examSelect").value });
-  document.getElementById("customDate").value = "";
+  const custom = customDate.value;
+  store.set(key("exam"), custom ? { custom } : { id: examSelect.value });
+  customDate.value = "";
   toggleExamEdit(); tick(); haptic("medium");
 }
-document.getElementById("examSelect").innerHTML = CONFIG.EXAMS.map(e=>`<option value="${e.id}">${e.name}</option>`).join("");
 function tick(){
   const ex = currentExam(), target = new Date(ex.date);
-  document.getElementById("examName").textContent = ex.name;
-  document.getElementById("examDateTxt").textContent = target.toLocaleString("tr-TR",{dateStyle:"full",timeStyle:"short"});
-  let ms = Math.max(0, target - new Date());
+  examName.textContent = ex.name;
+  examDateTxt.textContent = target.toLocaleString("tr-TR",{dateStyle:"full",timeStyle:"short"}) + (ex.tentative ? " · 📌 tahmini tarih" : "");
+  const ms = Math.max(0, target - new Date());
   const d = Math.floor(ms/864e5), h = Math.floor(ms/36e5)%24, m = Math.floor(ms/6e4)%60, s = Math.floor(ms/1e3)%60;
   cdD.textContent=d; cdH.textContent=h; cdM.textContent=m; cdS.textContent=s;
   cdExtra.textContent = ms===0 ? "Sınav günü geldi, başarılar! 🍀"
     : `≈ ${Math.floor(d/7)} hafta · ${Math.floor(d/30)} ay · günde 3 saatle ~${d*3} saat çalışma`;
 }
-setInterval(tick, 1000); tick();
+setInterval(tick, 1000);
 
 /* ---------- Pomodoro ---------- */
 const CIRC = 603.19;
@@ -350,8 +442,7 @@ function pomoDone(){
   if (pomo.focus) {
     const st = pomoStats(); st.count++; st.min += Math.round(pomo.total/60); store.set("pomo", st); renderPomoStats();
   }
-  const msg = pomo.focus ? "Oturum bitti! Kısa bir mola ver ☕" : "Mola bitti, hadi devam! 💪";
-  tg?.showAlert ? tg.showAlert(msg) : alert(msg);
+  say(pomo.focus ? "Oturum bitti! Kısa bir mola ver ☕" : "Mola bitti, hadi devam! 💪");
   pomo.left = pomo.total; pomoDraw();
 }
 function pomoStats(){
@@ -361,126 +452,151 @@ function pomoStats(){
 function renderPomoStats(){ const st = pomoStats(); pomoToday.textContent = st.count; pomoMin.textContent = st.min; }
 
 /* ---------- Puan hesaplama ---------- */
-const ptypeSel = document.getElementById("ptype");
-ptypeSel.innerHTML = Object.entries(SCORE_TYPES).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join("");
-ptypeSel.value = store.get("ptype","P3");
+let vals = {};   // girilen doğru/yanlışlar: { testId: [doğru, yanlış] } — puan türü değişince korunur
+const curType = () => M().types[ptype.value];
+const usedTests = (t) => Object.keys(t.coef);
 
+function onTypeChange(){ store.set(key("ptype"), ptype.value); renderScoreInputs(); }
 function renderScoreInputs(){
-  store.set("ptype", ptypeSel.value);
-  const t = SCORE_TYPES[ptypeSel.value];
-  scoreInputs.innerHTML = t.sections.map(([name,q],i)=>`
-    <div>
+  const tests = M().tests;
+  scoreInputs.innerHTML = usedTests(curType()).map(id => {
+    const [name, q] = tests[id], [d, y] = vals[id] || ["", ""];
+    return `<div>
       <div class="row" style="justify-content:space-between"><b style="font-size:14px">${name}</b><span class="pill">${q} soru</span></div>
       <div class="grid2" style="margin-top:6px">
-        <div><label>Doğru</label><input type="number" inputmode="numeric" min="0" max="${q}" id="d${i}" placeholder="0"></div>
-        <div><label>Yanlış</label><input type="number" inputmode="numeric" min="0" max="${q}" id="y${i}" placeholder="0"></div>
-      </div>
-    </div>`).join("");
-  scoreInputs.querySelectorAll("input").forEach(el => el.oninput = calc);
+        <div><label>Doğru</label><input type="number" inputmode="numeric" min="0" max="${q}" data-t="${id}" data-i="0" value="${d}" placeholder="0"></div>
+        <div><label>Yanlış</label><input type="number" inputmode="numeric" min="0" max="${q}" data-t="${id}" data-i="1" value="${y}" placeholder="0"></div>
+      </div></div>`;
+  }).join("");
+  scoreInputs.querySelectorAll("input").forEach(el => el.oninput = () => {
+    const v = vals[el.dataset.t] || ["", ""]; v[+el.dataset.i] = el.value; vals[el.dataset.t] = v;
+    store.set(key("vals"), vals); calc();
+  });
   calc();
 }
-function readNets(){
-  const t = SCORE_TYPES[ptypeSel.value];
-  return t.sections.map(([name,q,w],i) => {
-    let d = Math.max(0, +document.getElementById("d"+i).value || 0);
-    let y = Math.max(0, +document.getElementById("y"+i).value || 0);
-    let err = d + y > q;
-    if (err) y = Math.max(0, q - d);
-    d = Math.min(d, q);
-    return { name, q, w, d, y, b: q-d-y, net: d - y/4, err };
-  });
+function netOf(id){
+  const q = M().tests[id][1], [dr, yr] = vals[id] || [0, 0];
+  let d = Math.min(q, Math.max(0, +dr || 0)), y = Math.max(0, +yr || 0);
+  const err = d + y > q; if (err) y = q - d;
+  return { id, name: M().tests[id][0], q, d, y, b: q-d-y, net: d - y/4, err };
 }
-function scoreOf(nets){
-  // ÖSYM: puanın hesaplanması için her testten en az 1 net gerekir
-  if (nets.some(n => n.net < 1)) return null;
-  return SCORE_TYPES[ptypeSel.value].base + nets.reduce((a,n)=> a + n.w * n.net, 0);
+function scoreFor(typeKey){
+  const t = M().types[typeKey], nets = usedTests(t).map(netOf);
+  const N = Object.fromEntries(nets.map(n => [n.id, n.net]));
+  let ok;
+  if (mode === "kpss") ok = nets.every(n => n.net >= 1);
+  else {
+    const tytOk = (N.tytTur ?? netOf("tytTur").net) >= 0.5 || (N.tytMat ?? netOf("tytMat").net) >= 0.5;
+    ok = typeKey === "TYT" ? tytOk : tytOk && nets.some(n => !n.id.startsWith("tyt") && n.net >= 0.5);
+  }
+  const raw = ok ? t.base + nets.reduce((a, n) => a + t.coef[n.id] * n.net, 0) : null;
+  return { nets, raw };
+}
+function obpBonus(){
+  if (mode !== "yks") return 0;
+  const dip = +diploma.value;
+  if (!(dip >= 50 && dip <= 100)) return 0;
+  return dip * 5 * (obpHalf.checked ? 0.06 : 0.12);
 }
 function calc(){
-  const nets = readNets(), total = nets.reduce((a,n)=>a+n.net,0);
-  netTotal.textContent = total.toFixed(2);
-  scoreLbl.textContent = `${ptypeSel.value} (${SCORE_TYPES[ptypeSel.value].year} verisi)`;
-  const any = nets.some(n=>n.d||n.y), sc = scoreOf(nets);
-  scoreVal.textContent = sc === null ? "—" : sc.toFixed(5).replace(".", ",");
-  netBreak.innerHTML = nets.map(n=>`${n.name}: <b>${n.net.toFixed(2)}</b> net (${n.d}D / ${n.y}Y / ${n.b}B)${n.err?' <span style="color:var(--danger)">⚠ D+Y soru sayısını aşıyor</span>':''}`).join("<br>")
-    + (any && sc === null ? '<br><span style="color:var(--danger)">⚠ Puanın hesaplanması için her testten en az 1 net gerekir.</span>' : '');
+  const { nets, raw } = scoreFor(ptype.value), t = curType();
+  netTotal.textContent = fmt(nets.reduce((a,n)=>a+n.net,0), 2);
+  scoreLbl.textContent = `${ptype.value === "SOZ" ? "SÖZ" : ptype.value === "DIL" ? "DİL" : ptype.value} (${t.year} verisi)`;
+  scoreVal.textContent = raw === null ? "—" : fmt(raw, 5);
+  const bonus = obpBonus();
+  placeLine.innerHTML = mode === "yks" && raw !== null && bonus
+    ? `🎓 Yerleştirme puanı: <b>${fmt(raw + bonus, 5)}</b> <span class="muted">(+${fmt(bonus, 2)} okul puanı)</span>` : "";
+  const any = nets.some(n => n.d || n.y);
+  netBreak.innerHTML = nets.map(n=>`${n.name}: <b>${fmt(n.net,2)}</b> net (${n.d}D / ${n.y}Y / ${n.b}B)${n.err?' <span style="color:var(--danger)">⚠ D+Y soru sayısını aşıyor</span>':''}`).join("<br>")
+    + (any && raw === null ? `<br><span style="color:var(--danger)">⚠ ${M().rule}</span>` : "");
+  // YKS: tüm puan türlerini birlikte göster
+  if (mode === "yks") {
+    const rows = Object.entries(M().types).map(([k, tt]) => {
+      const r = scoreFor(k).raw;
+      return `<tr><td>${tt.name}</td><td style="text-align:right"><b>${r === null ? "—" : fmt(r, 3)}</b></td>
+        <td style="text-align:right" class="muted">${r === null || !bonus ? "" : fmt(r + bonus, 3)}</td></tr>`;
+    }).join("");
+    allScores.innerHTML = `<table><tr><th>Tüm puanların</th><th style="text-align:right">Ham</th><th style="text-align:right">${bonus ? "Yerleştirme" : ""}</th></tr>${rows}</table>
+      <p class="muted" style="margin:6px 0 0">Diğer türler için o türün testlerini de doldur (puan türünü değiştirince girdiklerin kalır).</p>`;
+  } else allScores.innerHTML = "";
 }
+diploma.oninput = () => { store.set("diploma", diploma.value); calc(); };
+obpHalf.onchange = () => { store.set("obpHalf", obpHalf.checked); calc(); };
+
 function saveAttempt(){
-  const nets = readNets();
-  if (scoreOf(nets) === null) { (tg?.showAlert||alert)("Puan hesaplanması için her testten en az 1 net gerekir."); return; }
-  const doSave = (title) => {
-    const list = store.get("attempts", []);
-    list.push({ t: Date.now(), n: (title||"Deneme").slice(0,30), p: ptypeSel.value,
-      s: nets.map(x=>[x.d,x.y]), net: +nets.reduce((a,x)=>a+x.net,0).toFixed(2), sc: +scoreOf(nets).toFixed(3) });
-    while (JSON.stringify(list).length > 3900) list.shift();   // CloudStorage limiti
-    store.set("attempts", list);
-    try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
-    (tg?.showAlert ? (m)=>tg.showAlert(m) : alert)("Deneme kaydedildi ✅ — Denemeler sekmesinden gelişimini görebilirsin.");
-  };
-  doSave(attName.value.trim() || "Deneme " + (store.get("attempts",[]).length+1));
+  const { nets, raw } = scoreFor(ptype.value);
+  if (raw === null) { say(M().rule); return; }
+  const list = store.get("attempts", []);
+  list.push({ t: Date.now(), m: mode, n: (attName.value.trim() || `Deneme ${list.filter(a => (a.m||"kpss")===mode).length+1}`).slice(0,30),
+    p: ptype.value, net: +nets.reduce((a,x)=>a+x.net,0).toFixed(2), sc: +raw.toFixed(3) });
+  while (JSON.stringify(list).length > 3900) list.shift();   // CloudStorage limiti
+  store.set("attempts", list);
   attName.value = "";
+  try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
+  say("Deneme kaydedildi ✅ Denemeler sekmesinden gelişimini görebilirsin.");
 }
 function shareScore(){
-  const nets = readNets();
-  if (scoreOf(nets) === null) { (tg?.showAlert||alert)("Puan hesaplanması için her testten en az 1 net gerekir."); return; }
-  const text = `📊 KPSS ${ptypeSel.value} sonucum\n` + nets.map(n=>`• ${n.name}: ${n.net.toFixed(2)} net`).join("\n")
-    + `\n🎯 ${ptypeSel.value} puanı: ${scoreOf(nets).toFixed(3).replace(".", ",")}\n\nSen de hesapla 👇`;
+  const { nets, raw } = scoreFor(ptype.value);
+  if (raw === null) { say(M().rule); return; }
+  const lbl = curType().name.split(" – ")[0];
+  const text = `📊 ${mode.toUpperCase()} ${lbl} sonucum\n` + nets.map(n=>`• ${n.name}: ${fmt(n.net,2)} net`).join("\n")
+    + `\n🎯 ${lbl} puanı: ${fmt(raw)}\n\nSen de hesapla 👇`;
   const url = `https://t.me/share/url?url=${encodeURIComponent(CONFIG.APP_LINK)}&text=${encodeURIComponent(text)}`;
   tg?.openTelegramLink ? tg.openTelegramLink(url) : window.open(url, "_blank");
 }
 
 /* ---------- Soru dağılımı ---------- */
-const DISTS = {
-  "Genel Yetenek": SUBJECTS.filter(s=>s.group==="GY"),
-  "Genel Kültür": SUBJECTS.filter(s=>s.group==="GK"),
-};
-distSeg.innerHTML = Object.keys(DISTS).map((k,i)=>`<button class="${i?'':'on'}" data-k="${k}">${k}</button>`).join("");
-distSeg.querySelectorAll("button").forEach(b=>b.onclick=()=>{
-  distSeg.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b)); renderDist(b.dataset.k); haptic();
-});
+function renderDistSeg(){
+  const keys = Object.keys(M().dists);
+  distSeg.innerHTML = keys.map((k,i)=>`<button class="${i?'':'on'}" data-k="${k}">${k}</button>`).join("");
+  distSeg.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+    distSeg.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b)); renderDist(b.dataset.k); haptic();
+  });
+  renderDist(keys[0]);
+}
 function renderDist(k){
-  const subs = DISTS[k], max = Math.max(...subs.map(s=>s.q));
+  const D = M().dists[k], subs = M().subjects.filter(s => D.groups.includes(s.group)), max = Math.max(...subs.map(s=>s.q));
   distBars.innerHTML = subs.map(s=>`<div class="distrow"><span>${s.name}</span>
     <div class="bar" style="height:14px"><i style="width:${s.q/max*100}%"></i></div><b>${s.q}</b></div>`).join("")
-    + `<p class="muted" style="margin:6px 0 0">Toplam ${subs.reduce((a,s)=>a+s.q,0)} soru · Süre: GY+GK birlikte 130 dk (120 soru)</p>`;
+    + `<p class="muted" style="margin:6px 0 0">${D.foot}</p>`;
 }
-renderDist("Genel Yetenek");
 
 /* ---------- Konu takibi ---------- */
 function renderTopics(){
-  const done = store.get("topics", {});
+  const subjects = M().subjects, done = store.get(key("topics"), {});
   let all = 0, ok = 0;
-  topicList.innerHTML = SUBJECTS.map((s,si)=>{
+  topicList.innerHTML = subjects.map((s,si)=>{
     const c = s.topics.filter((_,ti)=>done[si+"_"+ti]).length;
     all += s.topics.length; ok += c;
-    return `<details ${store.get("open_"+si,false)?"open":""} data-si="${si}">
+    return `<details ${store.get(key("open_"+si),false)?"open":""} data-si="${si}">
       <summary><span>${s.name} <span class="pill">${s.q} soru</span></span><span class="muted">${c}/${s.topics.length}</span></summary>
       <div class="bar" style="margin:8px 0 4px;height:5px"><i style="width:${c/s.topics.length*100}%"></i></div>
       ${s.topics.map(([t,q],ti)=>`<label class="topic ${done[si+"_"+ti]?"done":""}">
-        <input type="checkbox" data-k="${si}_${ti}" ${done[si+"_"+ti]?"checked":""}><span class="t">${t}</span><span class="q">~${q} soru</span></label>`).join("")}
+        <input type="checkbox" data-k="${si}_${ti}" ${done[si+"_"+ti]?"checked":""}><span class="t">${t}</span>${q?`<span class="q">~${q} soru</span>`:""}</label>`).join("")}
     </details>`;
   }).join("");
   const pct = Math.round(ok/all*100);
   topicPct.textContent = `%${pct}`; topicBar.style.width = pct+"%";
   topicList.querySelectorAll("input").forEach(el=>el.onchange=()=>{
-    const d = store.get("topics", {}); if (el.checked) d[el.dataset.k]=1; else delete d[el.dataset.k];
-    store.set("topics", d); haptic(el.checked?"medium":"light"); renderTopics();
+    const d = store.get(key("topics"), {}); if (el.checked) d[el.dataset.k]=1; else delete d[el.dataset.k];
+    store.set(key("topics"), d); haptic(el.checked?"medium":"light"); renderTopics();
   });
-  topicList.querySelectorAll("details").forEach(el=>el.ontoggle=()=>store.set("open_"+el.dataset.si, el.open));
+  topicList.querySelectorAll("details").forEach(el=>el.ontoggle=()=>store.set(key("open_"+el.dataset.si), el.open));
 }
 
 /* ---------- Denemeler ---------- */
 function renderAttempts(){
-  const list = store.get("attempts", []);
+  const all = store.get("attempts", []).map((a,i)=>({...a, i})), list = all.filter(a => (a.m||"kpss") === mode);
+  attTitle.textContent = `📈 ${mode.toUpperCase()} Deneme Gelişimi`;
   stCount.textContent = list.length;
   if (!list.length){
-    chart.innerHTML = `<p class="muted">Henüz deneme yok. Puan sekmesinde hesaplayıp "Denemeye kaydet"e bas.</p>`;
+    chart.innerHTML = `<p class="muted">Henüz ${mode.toUpperCase()} denemesi yok. Puan sekmesinde hesaplayıp "Denemeye kaydet"e bas.</p>`;
     attemptList.innerHTML = ""; stLast.textContent = stBest.textContent = stAvg.textContent = "—"; return;
   }
-  stLast.textContent = list.at(-1).sc.toFixed(2);
-  stBest.textContent = Math.max(...list.map(a=>a.sc)).toFixed(2);
-  stAvg.textContent = (list.reduce((a,x)=>a+x.net,0)/list.length).toFixed(2);
-  // grafik
-  const W = 320, H = 150, P = 24, pts = list.slice(-15);
+  stLast.textContent = fmt(list.at(-1).sc, 2);
+  stBest.textContent = fmt(Math.max(...list.map(a=>a.sc)), 2);
+  stAvg.textContent = fmt(list.reduce((a,x)=>a+x.net,0)/list.length, 2);
+  const W = 320, H = 150, P = 28, pts = list.slice(-15);
   const lo = Math.floor(Math.min(...pts.map(a=>a.sc)) - 2), hi = Math.ceil(Math.max(...pts.map(a=>a.sc)) + 2);
   const x = i => P + (pts.length===1 ? (W-2*P)/2 : i*(W-2*P)/(pts.length-1));
   const y = v => H - P - (v-lo)/(hi-lo||1)*(H-2*P);
@@ -491,23 +607,40 @@ function renderAttempts(){
     <text x="2" y="${y(lo)+4}" font-size="10" fill="var(--hint)">${lo}</text>
     <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
     ${pts.map((a,i)=>`<circle cx="${x(i)}" cy="${y(a.sc)}" r="4" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>`).join("")}
-  </svg><p class="muted" style="margin:0;text-align:center">Son ${pts.length} deneme · tahmini puan</p>`;
+  </svg><p class="muted" style="margin:0;text-align:center">Son ${pts.length} deneme · ham puan</p>`;
   attemptList.innerHTML = `<table><tr><th>Deneme</th><th>Tür</th><th>Net</th><th>Puan</th><th></th></tr>` +
-    list.map((a,i)=>({a,i})).reverse().map(({a,i})=>`<tr>
+    list.slice().reverse().map(a=>`<tr>
       <td>${esc(a.n)}<div class="muted" style="font-size:11px">${new Date(a.t).toLocaleDateString("tr-TR")}</div></td>
-      <td>${a.p}</td><td>${a.net}</td><td><b>${a.sc.toFixed(2)}</b></td>
-      <td><button class="small ghost" onclick="delAttempt(${i})">🗑</button></td></tr>`).join("") + `</table>`;
+      <td>${esc(a.p)}</td><td>${a.net}</td><td><b>${fmt(a.sc, 2)}</b></td>
+      <td><button class="small ghost" onclick="delAttempt(${a.i})">🗑</button></td></tr>`).join("") + `</table>`;
 }
 function delAttempt(i){
   const go = () => { const l = store.get("attempts",[]); l.splice(i,1); store.set("attempts", l); renderAttempts(); };
   tg?.showConfirm ? tg.showConfirm("Bu deneme silinsin mi?", ok=>ok&&go()) : (confirm("Bu deneme silinsin mi?") && go());
 }
-const esc = s => String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-/* ---------- Başlat ---------- */
-function initAll(){ ptypeSel.value = store.get("ptype","P3"); renderScoreInputs(); renderTopics(); renderAttempts(); renderPomoStats(); pomoDraw(); tick(); }
+/* ---------- Mod çizimi & başlat ---------- */
+function renderMode(){
+  mode = MODES[store.get("mode", mode)] ? store.get("mode", mode) : "kpss";
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  appTitle.textContent = M().title;
+  examSelect.innerHTML = M().exams.map(e=>`<option value="${e.id}">${e.name}</option>`).join("");
+  examSelect.value = store.get(key("exam"), {}).id || M().exams[0].id;
+  examEdit.style.display = "none";
+  ptype.innerHTML = Object.entries(M().types).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join("");
+  const saved = store.get(key("ptype"), M().defaultType);
+  ptype.value = M().types[saved] ? saved : M().defaultType;
+  vals = store.get(key("vals"), {});
+  obpBox.style.display = mode === "yks" ? "block" : "none";
+  scoreNote.textContent = M().note;
+  tick(); renderScoreInputs(); renderDistSeg(); renderTopics(); renderAttempts();
+}
+function initAll(){
+  diploma.value = store.get("diploma", ""); obpHalf.checked = store.get("obpHalf", false);
+  renderPomoStats(); pomoDraw(); renderMode();
+}
 initAll();
-store.syncFromCloud(["exam","ptype","topics","attempts","pomo"], initAll);
+store.syncFromCloud(["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo"], initAll);
 </script>
 </body>
 </html>
