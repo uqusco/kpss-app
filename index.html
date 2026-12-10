@@ -68,6 +68,8 @@ tr.hassub td{border-bottom:0;padding-bottom:2px}
 tr.subrow td{padding-top:0}
 .chip{display:inline-block;background:var(--bg2);border-radius:99px;padding:2px 8px;margin:2px 4px 2px 0;font-size:12px;color:var(--hint)}
 .chip b{color:var(--text);font-weight:600}
+.grouphead{font-weight:700;font-size:15px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--hint) 20%,transparent)}
+.grouphead:first-child{border-top:0;padding-top:0}
 nav button span{font-size:20px;line-height:1}
 nav button.active{color:var(--accent)}
 .tab{display:none}.tab.active{display:block}
@@ -304,6 +306,9 @@ const CONFIG = {
    Puan = taban + Σ (katsayı × net). Katsayılar hesaplama.net ile aynı sonucu verecek
    şekilde son sınav verisinden çıkarıldı.
    Sınav tarihleri: tentative:true olanlar tahmini, ÖSYM takvimi açıklanınca güncelleyin. */
+// KPSS'de puan GY ve GK netinden hesaplanır; dersler aynı katsayıyı paylaşır
+const GY = (c) => ({ tur: c, mat: c });
+const GK = (c) => ({ tar: c, cog: c, vat: c, gun: c });
 const MODES = {
   kpss: {
     title: "📚 KPSS Asistanı",
@@ -313,16 +318,22 @@ const MODES = {
       { id: "onlisans",name: "KPSS Önlisans",         date: "2028-10-08T10:15", tentative: true },
       { id: "orta",    name: "KPSS Ortaöğretim",      date: "2028-10-22T10:15", tentative: true },
     ],
-    // [ad, soru sayısı, kısa ad]
-    tests: { gy: ["Genel Yetenek", 60, "GY"], gk: ["Genel Kültür", 60, "GK"], eb: ["Eğitim Bilimleri", 80, "EB"] },
+    // [ad, soru sayısı, kısa ad, bağlı olduğu test]  — GY ve GK ders ders girilir, puan test toplamından hesaplanır
+    tests: {
+      tur: ["Türkçe", 30, "Türkçe", "GY"], mat: ["Matematik", 30, "Mat", "GY"],
+      tar: ["Tarih", 27, "Tarih", "GK"], cog: ["Coğrafya", 18, "Coğ", "GK"], vat: ["Vatandaşlık", 9, "Vat", "GK"], gun: ["Güncel Bilgiler", 6, "Güncel", "GK"],
+      eb: ["Eğitim Bilimleri", 80, "EB"],
+      gy: ["Genel Yetenek", 60, "GY"], gk: ["Genel Kültür", 60, "GK"],   // eski kayıtlar için
+    },
+    groups: { GY: "Genel Yetenek", GK: "Genel Kültür" },
     types: {
-      P3:  { name: "P3 – Lisans (Memurluk)", year: 2026, base: 49.22571, coef: { gy: 0.501646, gk: 0.365939 } },
-      P10: { name: "P10 – Öğretmenlik (GY-GK + Eğitim Bil.)", year: 2024, base: 40.731887, coef: { gy: 0.392025, gk: 0.333457, eb: 0.328225 } },
-      P93: { name: "P93 – Önlisans", year: 2026, base: 48.81886, coef: { gy: 0.44798, gk: 0.483677 } },
-      P94: { name: "P94 – Ortaöğretim", year: 2026, base: 48.81946, coef: { gy: 0.38125, gk: 0.481795 } },
+      P3:  { name: "P3 – Lisans (Memurluk)", year: 2026, base: 49.22571, coef: { ...GY(0.501646), ...GK(0.365939) } },
+      P10: { name: "P10 – Öğretmenlik (GY-GK + Eğitim Bil.)", year: 2024, base: 40.731887, coef: { ...GY(0.392025), ...GK(0.333457), eb: 0.328225 } },
+      P93: { name: "P93 – Önlisans", year: 2026, base: 48.81886, coef: { ...GY(0.44798), ...GK(0.483677) } },
+      P94: { name: "P94 – Ortaöğretim", year: 2026, base: 48.81946, coef: { ...GY(0.38125), ...GK(0.481795) } },
     },
     defaultType: "P3",
-    rule: "Puanın hesaplanması için her testten en az 1 net gerekir.",
+    rule: "Puanın hesaplanması için Genel Yetenek ve Genel Kültür'den (ve varsa Eğitim Bilimleri'nden) ayrı ayrı en az 1 net gerekir.",
     note: "⚠️ 4 yanlış 1 doğruyu götürür. Puan, son KPSS'nin (P10 için 2024) istatistikleriyle hesaplanır. Yeni sınavda ortalamalar değişeceği için gerçek puan biraz farklı çıkabilir.",
     dists: {
       "Genel Yetenek": { groups: ["GY"], foot: "GY + GK birlikte 120 soru · 130 dakika" },
@@ -570,10 +581,13 @@ const usedTests = (t) => Object.keys(t.coef);
 
 function onTypeChange(){ store.set(key("ptype"), ptype.value); renderScoreInputs(); }
 function renderScoreInputs(){
-  const tests = M().tests;
+  const tests = M().tests, groups = M().groups || {};
+  let lastGroup = null;
   scoreInputs.innerHTML = usedTests(curType()).map(id => {
-    const [name, q] = tests[id], [d, y] = vals[id] || ["", ""];
-    return `<div>
+    const [name, q, , g] = tests[id], [d, y] = vals[id] || ["", ""];
+    const head = g && g !== lastGroup ? `<div class="grouphead">${groups[g]} <span class="muted" id="gsum_${g}"></span></div>` : "";
+    lastGroup = g || null;
+    return `${head}<div>
       <div class="row" style="justify-content:space-between"><b style="font-size:14px">${name}</b><span class="pill">${q} soru</span></div>
       <div class="grid2" style="margin-top:6px">
         <div><label>Doğru</label><input type="number" inputmode="numeric" min="0" max="${q}" data-t="${id}" data-i="0" value="${d}" placeholder="0"></div>
@@ -592,11 +606,17 @@ function netOf(id){
   const err = d + y > q; if (err) y = q - d;
   return { id, name: M().tests[id][0], q, d, y, b: q-d-y, net: d - y/4, err };
 }
+// testleri bağlı oldukları gruba göre topla (GY = Türkçe + Matematik …); grubu olmayan test kendi başına
+function groupNets(nets){
+  const out = {};
+  for (const n of nets) { const g = M().tests[n.id][3] || n.id; out[g] = (out[g] || 0) + n.net; }
+  return out;
+}
 function scoreFor(typeKey){
   const t = M().types[typeKey], nets = usedTests(t).map(netOf);
   const N = Object.fromEntries(nets.map(n => [n.id, n.net]));
   let ok;
-  if (mode === "kpss") ok = nets.every(n => n.net >= 1);
+  if (mode === "kpss") ok = Object.values(groupNets(nets)).every(v => v >= 1);
   else {
     const tytOk = (N.tytTur ?? netOf("tytTur").net) >= 0.5 || (N.tytMat ?? netOf("tytMat").net) >= 0.5;
     ok = typeKey === "TYT" ? tytOk : tytOk && nets.some(n => !n.id.startsWith("tyt") && n.net >= 0.5);
@@ -618,8 +638,10 @@ function calc(){
   const bonus = obpBonus();
   placeLine.innerHTML = mode === "yks" && raw !== null && bonus
     ? `🎓 Yerleştirme puanı: <b>${fmt(raw + bonus, 5)}</b> <span class="muted">(+${fmt(bonus, 2)} okul puanı)</span>` : "";
-  const any = nets.some(n => n.d || n.y);
-  netBreak.innerHTML = nets.map(n=>`${n.name}: <b>${fmt(n.net,2)}</b> net (${n.d}D / ${n.y}Y / ${n.b}B)${n.err?' <span style="color:var(--danger)">⚠ D+Y soru sayısını aşıyor</span>':''}`).join("<br>")
+  const any = nets.some(n => n.d || n.y), gn = groupNets(nets), groups = M().groups || {};
+  for (const g in groups) { const el = document.getElementById("gsum_" + g); if (el) el.textContent = g in gn ? `· ${fmt(gn[g], 2)} net` : ""; }
+  netBreak.innerHTML = Object.keys(groups).filter(g => g in gn).map(g => `<b style="color:var(--text)">${groups[g]}: ${fmt(gn[g], 2)} net</b>`).join(" · ")
+    + (Object.keys(groups).some(g => g in gn) ? "<br>" : "") + nets.map(n=>`${n.name}: <b>${fmt(n.net,2)}</b> net (${n.d}D / ${n.y}Y / ${n.b}B)${n.err?' <span style="color:var(--danger)">⚠ D+Y soru sayısını aşıyor</span>':''}`).join("<br>")
     + (any && raw === null ? `<br><span style="color:var(--danger)">⚠ ${M().rule}</span>` : "");
   // YKS: tüm puan türlerini birlikte göster
   if (mode === "yks") {
