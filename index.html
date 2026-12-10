@@ -286,11 +286,16 @@ th{color:var(--hint);font-weight:500}
 
   <div class="card">
     <h2>🔄 Sıfırla</h2>
-    <div class="grid2">
-      <button class="ghost" onclick="resetCoach('today')">Bugünü sıfırla</button>
-      <button class="ghost" style="color:var(--danger)" onclick="resetCoach('all')">Tümünü sıfırla</button>
+    <div class="stack">
+      <button class="ghost" style="width:100%" onclick="resetCoach('today')">Bugünü sıfırla</button>
+      <button class="ghost" style="width:100%" onclick="resetCoach('topics')" id="rsTopicsBtn">Konu işaretlerini sıfırla</button>
+      <button class="ghost" style="width:100%;color:var(--danger)" onclick="resetCoach('all')">Tümünü sıfırla</button>
     </div>
-    <p class="muted" style="margin:10px 0 0">Konu işaretlerin ve denemelerin silinmez.</p>
+    <p class="muted" style="margin:10px 0 0">
+      <b>Bugünü sıfırla:</b> bugünkü çalışma süresi ve plan işaretleri.<br>
+      <b>Konu işaretleri:</b> seçili sınavın (KPSS/YKS) bitirdiğin konuları.<br>
+      <b>Tümünü sıfırla:</b> çalışma geçmişi, seri, hedef ve iki sınavın konu işaretleri.<br>
+      Denemelerin hiçbirinde silinmez.</p>
   </div>
 </section>
 </main>
@@ -871,17 +876,21 @@ function finishTopic(k){
   hapticOk(); renderTopics(); renderBuddy();
 }
 function resetCoach(what){
-  const today = what === "today";
-  const q = today
-    ? "Bugünkü çalışma süren ve plan işaretlerin silinsin mi?"
-    : "Tüm çalışma geçmişin, serin ve günlük hedefin silinsin mi? Bu geri alınamaz.";
+  const q = {
+    today:  "Bugünkü çalışma süren ve plan işaretlerin silinsin mi?",
+    topics: `${mode.toUpperCase()} konu işaretlerinin hepsi kaldırılsın mı? Bu geri alınamaz.`,
+    all:    "Tüm çalışma geçmişin, serin, günlük hedefin ve KPSS/YKS konu işaretlerin silinsin mi? Denemelerin kalır. Bu geri alınamaz.",
+  }[what];
   const go = () => {
     const empty = { day: dayKey(), ids: [] };
-    if (today) { const log = getLog(); delete log[dayKey()]; store.set("log", log); }
-    else { store.set("log", {}); store.set("goal", 120); }
-    store.set("planDone", empty); store.set("planDone_yks", empty);
-    store.set("pomo", { day: dayKey(), count: 0, min: 0 }); renderPomoStats();
-    hapticOk(); renderBuddy();
+    if (what === "topics") { store.set(key("topics"), {}); store.set(key("planDone"), empty); }
+    else {
+      if (what === "today") { const log = getLog(); delete log[dayKey()]; store.set("log", log); }
+      else { store.set("log", {}); store.set("goal", 120); store.set("topics", {}); store.set("topics_yks", {}); }
+      store.set("planDone", empty); store.set("planDone_yks", empty);
+      store.set("pomo", { day: dayKey(), count: 0, min: 0 }); renderPomoStats();
+    }
+    hapticOk(); renderTopics(); renderBuddy();
   };
   ask(q, go);
 }
@@ -890,6 +899,7 @@ function renderBuddy(){
   const goal = getGoal(), log = getLog(), today = log[dayKey()] || 0, { cur, best } = streaks();
   const plan = buildPlan(), pd = planDone(), doneCount = plan.tasks.filter(t => pd.ids.includes(t.id)).length;
   bdGoal.value = String(goal);
+  rsTopicsBtn.textContent = `${mode.toUpperCase()} konu işaretlerini sıfırla`;
   bdStreak.textContent = cur; bdBest.textContent = best;
   bdToday.textContent = `${today} / ${goal} dk`;
   bdTodayBar.style.width = Math.min(100, today / goal * 100) + "%";
