@@ -185,6 +185,13 @@ th{color:var(--hint);font-weight:500}
     <h2>🧮 Puan Hesaplama</h2>
     <label>Puan türü</label>
     <select id="ptype" onchange="onTypeChange()"></select>
+    <div id="inBox" style="display:none;margin-top:10px">
+      <label>Netleri nasıl gireceksin?</label>
+      <div class="seg" id="inSeg">
+        <button data-v="ders" onclick="setKpssInput('ders')">Ders ders</button>
+        <button data-v="toplam" onclick="setKpssInput('toplam')">GY – GK toplam</button>
+      </div>
+    </div>
     <div id="scoreInputs" class="stack" style="margin-top:10px"></div>
     <div id="obpBox" class="stack" style="margin-top:12px;display:none">
       <div><label>Diploma notu (50–100, isteğe bağlı)</label><input type="number" inputmode="decimal" min="50" max="100" step="0.01" id="diploma" placeholder="örn. 85"></div>
@@ -348,8 +355,10 @@ const CONFIG = {
    şekilde son sınav verisinden çıkarıldı.
    Sınav tarihleri: tentative:true olanlar tahmini, ÖSYM takvimi açıklanınca güncelleyin. */
 // KPSS'de puan GY ve GK netinden hesaplanır; dersler aynı katsayıyı paylaşır
-const GY = (c) => ({ tur: c, mat: c });
-const GK = (c) => ({ tar: c, cog: c, vat: c, gun: c });
+// gy/gk: "toplam" giriş şekli için; ders ders girişte tur…gun kullanılır (ikisi aynı katsayı)
+const GY = (c) => ({ tur: c, mat: c, gy: c });
+const GK = (c) => ({ tar: c, cog: c, vat: c, gun: c, gk: c });
+const KPSS_SUBJ = ["tur", "mat", "tar", "cog", "vat", "gun"], KPSS_TOTAL = ["gy", "gk"];
 const MODES = {
   kpss: {
     title: "📚 KPSS Asistanı",
@@ -364,7 +373,7 @@ const MODES = {
       tur: ["Türkçe", 30, "Türkçe", "GY"], mat: ["Matematik", 30, "Mat", "GY"],
       tar: ["Tarih", 27, "Tarih", "GK"], cog: ["Coğrafya", 18, "Coğ", "GK"], vat: ["Vatandaşlık", 9, "Vat", "GK"], gun: ["Güncel Bilgiler", 6, "Güncel", "GK"],
       eb: ["Eğitim Bilimleri", 80, "EB"],
-      gy: ["Genel Yetenek", 60, "GY"], gk: ["Genel Kültür", 60, "GK"],   // eski kayıtlar için
+      gy: ["Genel Yetenek", 60, "GY", "GY"], gk: ["Genel Kültür", 60, "GK", "GK"],   // toplam giriş (ve eski kayıtlar)
     },
     groups: { GY: "Genel Yetenek", GK: "Genel Kültür" },
     types: {
@@ -629,15 +638,22 @@ function renderPomoStats(){ const st = pomoStats(); pomoToday.textContent = st.c
 /* ---------- Puan hesaplama ---------- */
 let vals = {};   // girilen doğru/yanlışlar: { testId: [doğru, yanlış] } — puan türü değişince korunur
 const curType = () => M().types[ptype.value];
-const usedTests = (t) => Object.keys(t.coef);
+// KPSS'de giriş şekli: "ders" (Türkçe, Matematik…) ya da "toplam" (GY, GK)
+const kpssInput = () => store.get("kpssInput", "ders");
+const usedTests = (t) => Object.keys(t.coef).filter(id => mode !== "kpss"
+  || !(kpssInput() === "toplam" ? KPSS_SUBJ : KPSS_TOTAL).includes(id));
+function setKpssInput(v){ store.set("kpssInput", v); haptic(); renderScoreInputs(); }
 
 function onTypeChange(){ store.set(key("ptype"), ptype.value); renderScoreInputs(); }
 function renderScoreInputs(){
-  const tests = M().tests, groups = M().groups || {};
+  const tests = M().tests, groups = M().groups || {}, ids = usedTests(curType());
+  inBox.style.display = mode === "kpss" ? "block" : "none";
+  inSeg.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === kpssInput()));
   let lastGroup = null;
-  scoreInputs.innerHTML = usedTests(curType()).map(id => {
+  scoreInputs.innerHTML = ids.map(id => {
     const [name, q, , g] = tests[id], [d, y] = vals[id] || ["", ""];
-    const head = g && g !== lastGroup ? `<div class="grouphead">${groups[g]} <span class="muted" id="gsum_${g}"></span></div>` : "";
+    const multi = g && ids.filter(x => tests[x][3] === g).length > 1;   // grubun tek testi varsa başlık gereksiz
+    const head = multi && g !== lastGroup ? `<div class="grouphead">${groups[g]} <span class="muted" id="gsum_${g}"></span></div>` : "";
     lastGroup = g || null;
     return `${head}<div>
       <div class="row" style="justify-content:space-between"><b style="font-size:14px">${name}</b><span class="pill">${q} soru</span></div>
@@ -690,7 +706,9 @@ function calc(){
   const bonus = obpBonus();
   placeLine.innerHTML = mode === "yks" && raw !== null && bonus
     ? `🎓 Yerleştirme puanı: <b>${fmt(raw + bonus, 5)}</b> <span class="muted">(+${fmt(bonus, 2)} okul puanı)</span>` : "";
-  const any = nets.some(n => n.d || n.y), gn = groupNets(nets), groups = M().groups || {};
+  const any = nets.some(n => n.d || n.y), gn = groupNets(nets);
+  // grup toplamını sadece grup birden fazla dersten oluşuyorsa göster (toplam girişte tekrar olmasın)
+  const groups = Object.fromEntries(Object.entries(M().groups || {}).filter(([g]) => nets.filter(n => M().tests[n.id][3] === g).length > 1));
   for (const g in groups) { const el = document.getElementById("gsum_" + g); if (el) el.textContent = g in gn ? `· ${fmt(gn[g], 2)} net` : ""; }
   netBreak.innerHTML = Object.keys(groups).filter(g => g in gn).map(g => `<b style="color:var(--text)">${groups[g]}: ${fmt(gn[g], 2)} net</b>`).join(" · ")
     + (Object.keys(groups).some(g => g in gn) ? "<br>" : "") + nets.map(n=>`${n.name}: <b>${fmt(n.net,2)}</b> net (${n.d}D / ${n.y}Y / ${n.b}B)${n.err?' <span style="color:var(--danger)">⚠ D+Y soru sayısını aşıyor</span>':''}`).join("<br>")
