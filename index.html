@@ -34,7 +34,7 @@ main{padding:8px 12px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
 label{font-size:12px;color:var(--hint);display:block;margin-bottom:3px}
-input,select{width:100%;padding:10px;border-radius:10px;border:1px solid color-mix(in srgb,var(--hint) 35%,transparent);background:var(--bg2);color:var(--text);font-size:16px}
+input,select{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(128,128,128,.35);background:var(--bg2);color:var(--text);font-size:16px}
 button{border:0;border-radius:10px;padding:11px 14px;font-size:15px;font-weight:600;background:var(--accent);color:var(--accent-text);cursor:pointer}
 button.ghost{background:var(--bg2);color:var(--text)}
 button.small{padding:6px 10px;font-size:13px}
@@ -42,16 +42,16 @@ button:active{opacity:.8}
 .big{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
 .unit{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--bg2);font-size:12px;color:var(--hint)}
-.result{display:flex;justify-content:space-between;align-items:flex-end;padding:12px;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
+.result{display:flex;justify-content:space-between;align-items:flex-end;padding:12px;border-radius:12px;background:var(--bg2);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
 .bar{height:8px;border-radius:99px;background:var(--bg2);overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);border-top:1px solid color-mix(in srgb,var(--hint) 20%,transparent);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);border-top:1px solid rgba(128,128,128,.20);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav button{flex:1;background:none;color:var(--hint);padding:6px 0;font-size:11px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:2px}
 .buddyhead{display:flex;gap:10px;align-items:flex-start}
 .buddyav{font-size:40px;line-height:1;flex:none}
 .bubble{background:var(--bg2);border-radius:4px 16px 16px 16px;padding:10px 12px;font-size:14px;flex:1}
 .statbox{background:var(--bg2);border-radius:12px;padding:10px 4px}
-.plan{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:14px;border-bottom:1px solid color-mix(in srgb,var(--hint) 12%,transparent)}
+.plan{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:14px;border-bottom:1px solid rgba(128,128,128,.12)}
 .plan:last-child{border-bottom:0}
 .plan input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
 .plan.done .t{text-decoration:line-through;color:var(--hint)}
@@ -71,8 +71,8 @@ nav button{flex:1;background:none;color:var(--hint);padding:6px 0;font-size:11px
 .wkbtn{padding:0 6px}
 .week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:120px;position:relative}
 .week .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px;position:relative;z-index:1}
-.week .b{width:70%;border-radius:6px 6px 2px 2px;background:color-mix(in srgb,var(--accent) 35%,var(--bg2));min-height:3px}
-.week .b.hit{background:var(--accent)}
+.week .b{width:70%;border-radius:6px 6px 2px 2px;background:var(--accent);opacity:.4;min-height:3px}
+.week .b.hit{opacity:1}
 .week .d{font-size:11px;color:var(--hint)}
 .week .goal{position:absolute;left:0;right:0;border-top:1.5px dashed var(--warn)}
 .tip{padding:6px 0;font-size:14px}
@@ -80,12 +80,12 @@ tr.hassub td{border-bottom:0;padding-bottom:2px}
 tr.subrow td{padding-top:0}
 .chip{display:inline-block;background:var(--bg2);border-radius:99px;padding:2px 8px;margin:2px 4px 2px 0;font-size:12px;color:var(--hint)}
 .chip b{color:var(--text);font-weight:600}
-.grouphead{font-weight:700;font-size:15px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--hint) 20%,transparent)}
+.grouphead{font-weight:700;font-size:15px;padding-top:8px;border-top:1px solid rgba(128,128,128,.20)}
 .grouphead:first-child{border-top:0;padding-top:0}
 nav button span{font-size:20px;line-height:1}
 nav button.active{color:var(--accent)}
 .tab{display:none}.tab.active{display:block}
-details{border-top:1px solid color-mix(in srgb,var(--hint) 15%,transparent);padding:10px 0}
+details{border-top:1px solid rgba(128,128,128,.15);padding:10px 0}
 details:first-of-type{border-top:0}
 summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;font-weight:600}
 summary::-webkit-details-marker{display:none}
@@ -94,7 +94,7 @@ summary::-webkit-details-marker{display:none}
 .topic .q{margin-left:auto;color:var(--hint);font-size:12px;white-space:nowrap}
 .topic.done .t{text-decoration:line-through;color:var(--hint)}
 table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{padding:7px 4px;text-align:left;border-bottom:1px solid color-mix(in srgb,var(--hint) 15%,transparent)}
+th,td{padding:7px 4px;text-align:left;border-bottom:1px solid rgba(128,128,128,.15)}
 th{color:var(--hint);font-weight:500}
 .seg{display:flex;background:var(--bg2);border-radius:10px;padding:3px;gap:3px}
 .seg button{flex:1;background:none;color:var(--text);font-weight:500;padding:8px 4px;font-size:13px}
@@ -326,8 +326,8 @@ th{color:var(--hint);font-weight:500}
     <p class="muted" style="margin:10px 0 0">
       Sadece üstte seçili sınav (<b id="rsMode">KPSS</b>) sıfırlanır, diğerine dokunulmaz.<br>
       <b>Bugünü sıfırla:</b> bugünkü çalışma süresi ve plan işaretleri.<br>
-      <b>Konu işaretleri:</b> bitirdiğin konular.<br>
-      <b>Tümünü sıfırla:</b> çalışma geçmişi, seri, hedef ve konu işaretleri.<br>
+      <b>Konu işaretleri:</b> bitirdiğin konular (bugünün planındaki konular da yenilenir).<br>
+      <b>Tümünü sıfırla:</b> çalışma geçmişi, seri, hedef, konu işaretleri ve haftalık plan (eklediğin görevler dahil).<br>
       Bunların hiçbiri denemelerini silmez. Sayaç'taki Pomodoro sayısı iki sınav için ortaktır, ona da dokunulmaz.</p>
   </div>
 </section>
@@ -504,32 +504,64 @@ const esc = s => String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"
 const fmt = (v, d=3) => v.toFixed(d).replace(".", ",");
 
 /* ---------- Depolama: localStorage + Telegram CloudStorage (cihazlar arası) ---------- */
-// Sadece bu anahtarlar Telegram bulutuna yazılır ve cihazlar arası eşitlenir; diğerleri (girilen netler vb.) cihazda kalır
-const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","log_yks","goal","goal_yks","planDone","planDone_yks","plans","plans_yks","best","best_yks"];
+// Eski Telegram WebView'ları için (iOS 15.4 öncesi) Array.prototype.at
+if (!Array.prototype.at) Array.prototype.at = function(i){ i = Math.trunc(i) || 0; if (i < 0) i += this.length; return this[i]; };
+var ADS = [];   // ads.json'dan gelen reklamlar (ilk çizimden önce tanımlı olmalı)
+// Sadece bu anahtarlar Telegram bulutuna yazılır ve cihazlar arası eşitlenir; diğerleri (girilen netler vb.) cihazda kalır.
+// Sıra önemli: attDel (silinen denemeler) attempts'ten önce birleştirilmeli.
+const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attDel","attempts","pomo",
+  "log","log_yks","goal","goal_yks","planDone","planDone_yks","plans","plans_yks","best","best_yks"];
 /* Eşitleme kuralları:
-   - Açılışta buluttan okuma bitene kadar buluta HİÇBİR ŞEY yazılmaz (yoksa yeni cihaz eski kayıtların üstüne yazar).
-   - Buluta yazımı onaylanmamış anahtarlar "bekleyen" olarak cihazda işaretlenir. Bir sonraki açılışta bunlarda
-     yerel kayıt daha yeni kabul edilir ve tekrar gönderilir; diğerlerinde bulut kazanır.
-   - Arka arkaya değişiklikler (ör. plan işaretleme) 700 ms bekleyip tek seferde gönderilir. */
+   - Her anahtarın son DEĞİŞTİRİLME zamanı tutulur (cihazda "kpss__mt", bulutta "__mt").
+     Kullanıcının yaptığı değişiklik zamanı günceller; uygulamanın kendi ürettiği kayıtlar (ör. bugünün planının
+     oluşturulması) güncellemez, böylece yeni bir cihaz eski kayıtların üstüne yazamaz.
+   - Açılışta (ve uygulamaya geri dönülünce) bulut okunur: hangisi daha yeniyse o kazanır.
+     Denemeler, plan, çalışma geçmişi ve en uzun seri ise BİRLEŞTİRİLİR (iki cihazın verisi birbirini silmez).
+   - Bulut okunamazsa hiçbir şey gönderilmez; değişiklikler cihazda zamanıyla saklanır ve sonra tekrar denenir.
+   - Arka arkaya değişiklikler 700 ms bekleyip tek seferde gönderilir; aynı anahtar için gönderimler sırayla yapılır;
+     parçalar tamamen yazılmadan "parça işareti" yazılmaz. */
+// Gün gün birleştir; aynı gün iki tarafta varsa yeni olan kazanır.
+// "__r" = sıfırlama zamanı: daha eski sıfırlamaya sahip tarafın verisi (sıfırlamadan önceki kayıtlar) geri getirilmez.
+const isDay = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k);
+const byNewer = (l, c, localNewer, keep) => {
+  l = l && typeof l === "object" ? l : {}; c = c && typeof c === "object" ? c : {};
+  const r = Math.max(+l.__r || 0, +c.__r || 0);
+  const L = (+l.__r || 0) < r ? {} : l, C = (+c.__r || 0) < r ? {} : c;
+  const out = {};
+  for (const d in C) if (isDay(d)) out[d] = C[d];
+  for (const d in L) if (isDay(d) && (!(d in out) || localNewer)) out[d] = L[d];
+  const days = Object.keys(out).sort(); while (days.length > keep) delete out[days.shift()];   // eski günleri at
+  if (r) out.__r = r;
+  return out;
+};
+const MERGE = {
+  attDel: (l, c) => [...new Set([...(Array.isArray(c) ? c : []), ...(Array.isArray(l) ? l : [])])].slice(-300),
+  attempts: (l, c) => {
+    const del = new Set(store.get("attDel", [])), m = new Map();
+    for (const a of [...(Array.isArray(c) ? c : []), ...(Array.isArray(l) ? l : [])]) if (a && !del.has(a.t)) m.set(a.t, a);
+    return [...m.values()].sort((a, b) => a.t - b.t);
+  },
+  plans: (l, c, ln) => byNewer(l, c, ln, 40), plans_yks: (l, c, ln) => byNewer(l, c, ln, 40),
+  log: (l, c, ln) => byNewer(l, c, ln, 120),  log_yks: (l, c, ln) => byNewer(l, c, ln, 120),
+  // en uzun seri: kullanıcı sıfırladıysa (yerel daha yeni) yerel, yoksa büyük olan
+  best: (l, c, ln) => ln ? +l || 0 : Math.max(+l || 0, +c || 0), best_yks: (l, c, ln) => ln ? +l || 0 : Math.max(+l || 0, +c || 0),
+};
 const store = {
   CHUNK: 4000,          // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar
-  ready: false,         // buluttan ilk okuma bitti mi
-  early: new Set(),     // eşitleme bitmeden yerelde değişen anahtarlar
-  timers: {},
+  ready: false,         // bulut en az bir kez başarıyla okundu mu
+  syncing: false,
+  cloudMt: {},          // buluttaki değiştirilme zamanları
+  timers: {}, busy: {}, again: {},
   get(k, def){ try { const v = localStorage.getItem("kpss_"+k); return v ? JSON.parse(v) : def; } catch(e){ return def; } },
-  pending(){ try { return JSON.parse(localStorage.getItem("kpss__pending") || "[]"); } catch(e){ return []; } },
-  setPending(k, on){
-    const p = new Set(this.pending()); on ? p.add(k) : p.delete(k);
-    try { localStorage.setItem("kpss__pending", JSON.stringify([...p])); } catch(e){}
-  },
-  set(k, v){
+  mt(){ try { return JSON.parse(localStorage.getItem("kpss__mt") || "{}"); } catch(e){ return {}; } },
+  setMt(k, t){ const m = this.mt(); m[k] = t; try { localStorage.setItem("kpss__mt", JSON.stringify(m)); } catch(e){} },
+  // auto=true: uygulamanın kendi ürettiği kayıt (zaman güncellenmez, tek başına buluta gönderilmez)
+  set(k, v, auto){
     const s = JSON.stringify(v);
     try { localStorage.setItem("kpss_"+k, s); } catch(e){}
-    if (!SYNC_KEYS.includes(k) || !can("6.9")) return;
-    if (!this.ready) { this.early.add(k); return; }   // eşitleme bitince karar verilecek
-    this.setPending(k, true);
-    clearTimeout(this.timers[k]);
-    this.timers[k] = setTimeout(() => this.push(k), 700);
+    if (!SYNC_KEYS.includes(k) || auto) return;
+    this.setMt(k, Date.now());
+    if (this.ready && can("6.9")) { clearTimeout(this.timers[k]); this.timers[k] = setTimeout(() => this.push(k), 700); }
   },
   // emoji gibi iki parçalı karakterleri ortadan bölmeden parçala
   split(s){
@@ -541,52 +573,90 @@ const store = {
     }
     return out;
   },
-  push(k){
-    const s = localStorage.getItem("kpss_"+k); if (s == null) return;
-    const ok = (err, res) => { if (!err && res !== false && localStorage.getItem("kpss_"+k) === s) this.setPending(k, false); };
-    try {
-      if (s.length < this.CHUNK) return tg.CloudStorage.setItem(k, s, ok);
-      const parts = this.split(s);
-      parts.forEach((p, i) => tg.CloudStorage.setItem(`${k}_c${i}`, p));
-      tg.CloudStorage.setItem(k, "__chunks:" + parts.length, ok);   // işaret en son yazılır
-    } catch(e){}
+  cloudSet(k, v){
+    return new Promise(res => {
+      const t = setTimeout(() => res(false), 8000);   // cevap gelmezse başarısız say
+      try { tg.CloudStorage.setItem(k, v, (err, ok) => { clearTimeout(t); res(!err && ok !== false); }); }
+      catch(e){ clearTimeout(t); res(false); }
+    });
   },
-  syncFromCloud(keys, done){
-    const finish = (changed) => {
-      this.ready = true;
-      // buluttaki kayıtla ezilmeyen erken değişiklikler + önceki oturumdan gönderilemeyenler
-      for (const k of this.early) this.setPending(k, true);
-      this.early.clear();
-      for (const k of this.pending()) if (SYNC_KEYS.includes(k)) this.push(k);
-      done(changed);
-    };
-    if (!can("6.9")) return finish(false);
-    const pend = new Set(this.pending());
-    let changed = false;
-    const put = (k, v) => {
-      if (pend.has(k)) return;                                   // yerelde gönderilmemiş daha yeni kayıt var
-      this.early.delete(k);                                      // bulut kazandı, erken yerel değişiklik gönderilmez
-      try { if (localStorage.getItem("kpss_"+k) !== v) { localStorage.setItem("kpss_"+k, v); changed = true; } } catch(e){}
-    };
+  async push(k){
+    if (this.busy[k]) { this.again[k] = true; return; }   // aynı anahtar için gönderimler sırayla
+    this.busy[k] = true;
     try {
-      tg.CloudStorage.getItems(keys, (err, vals) => {
-        if (err || !vals) return finish(false);
-        const chunked = {};
-        for (const k of keys) {
-          const v = vals[k]; if (!v) continue;
-          if (v.startsWith("__chunks:")) chunked[k] = +v.slice(9); else put(k, v);
-        }
-        const parts = Object.entries(chunked).flatMap(([k, n]) => [...Array(n)].map((_, i) => `${k}_c${i}`));
-        if (!parts.length) return finish(changed);
-        tg.CloudStorage.getItems(parts, (err2, pv) => {
-          if (!err2 && pv) for (const [k, n] of Object.entries(chunked)) {
-            const s = [...Array(n)].map((_, i) => pv[`${k}_c${i}`] || "").join("");
-            try { JSON.parse(s); put(k, s); } catch(e){}   // eksik parça varsa yerel kaydı bozma
+      const s = localStorage.getItem(k === "__mt" ? "kpss__cloudmt" : "kpss_"+k);
+      if (k === "__mt") { await this.cloudSet("__mt", JSON.stringify(this.cloudMt)); return; }
+      if (s == null) return;
+      const t = this.mt()[k] || 0;
+      let ok;
+      if (s.length < this.CHUNK) ok = await this.cloudSet(k, s);
+      else {
+        const parts = this.split(s);
+        ok = (await Promise.all(parts.map((p, i) => this.cloudSet(`${k}_c${i}`, p)))).every(Boolean)
+          && await this.cloudSet(k, "__chunks:" + parts.length);          // işaret ancak tüm parçalar yazılınca
+      }
+      if (ok) { this.cloudMt[k] = Math.max(this.cloudMt[k] || 0, t); this.push("__mt"); }
+    } finally {
+      this.busy[k] = false;
+      if (this.again[k]) { this.again[k] = false; this.push(k); }
+    }
+  },
+  readAll(keys){
+    return new Promise(res => {
+      let fin = false; const end = v => { if (!fin) { fin = true; res(v); } };
+      setTimeout(() => end(null), 7000);                  // Telegram cevap vermezse: okunamadı say
+      try {
+        tg.CloudStorage.getItems(keys, (err, vals) => {
+          if (err || !vals) return end(null);
+          const out = {}, chunked = {};
+          for (const k of keys) {
+            const v = vals[k]; if (!v) continue;
+            if (v.startsWith("__chunks:")) chunked[k] = +v.slice(9); else out[k] = v;
           }
-          finish(changed);
+          const parts = Object.entries(chunked).flatMap(([k, n]) => [...Array(n)].map((_, i) => `${k}_c${i}`));
+          if (!parts.length) return end(out);
+          tg.CloudStorage.getItems(parts, (e2, pv) => {
+            if (e2 || !pv) return end(null);
+            for (const [k, n] of Object.entries(chunked)) {
+              const s = [...Array(n)].map((_, i) => pv[`${k}_c${i}`] || "").join("");
+              try { JSON.parse(s); out[k] = s; } catch(e){ out[k] = undefined; }   // bozuk: yok say
+            }
+            end(out);
+          });
         });
-      });
-    } catch(e){ finish(false); }
+      } catch(e){ end(null); }
+    });
+  },
+  async syncFromCloud(keys, done){
+    if (!can("6.9")) { this.ready = true; return done(false); }
+    if (this.syncing) return;
+    this.syncing = true;
+    try {   // önceki sürümden kalan "gönderilemedi" işaretleri: yerel daha yeni sayılır
+      const old = JSON.parse(localStorage.getItem("kpss__pending") || "[]");
+      old.forEach(k => this.setMt(k, Date.now())); localStorage.removeItem("kpss__pending");
+    } catch(e){}
+    const cloud = await this.readAll([...keys, "__mt"]);
+    this.syncing = false;
+    if (!cloud) return done(false, true);                  // okunamadı: hiçbir şey gönderme, sonra tekrar dene
+    try { this.cloudMt = JSON.parse(cloud.__mt || "{}") || {}; } catch(e){ this.cloudMt = {}; }
+    let changed = false; const toPush = [];
+    const put = (k, v, t) => { if (localStorage.getItem("kpss_"+k) !== v) { localStorage.setItem("kpss_"+k, v); changed = true; } this.setMt(k, t); };
+    for (const k of keys) {
+      const lv = localStorage.getItem("kpss_"+k), cv = cloud[k], lt = this.mt()[k] || 0, ct = this.cloudMt[k] || 0;
+      try {
+        if (cv == null) { if (lv != null && lt > 0) toPush.push(k); continue; }   // bulutta yok: sadece kullanıcı değişikliği gönderilir
+        if (lv == null || lv === cv) { put(k, cv, Math.max(lt, ct)); if (lt > ct) toPush.push(k); continue; }
+        if (MERGE[k]) {
+          const m = JSON.stringify(MERGE[k](JSON.parse(lv), JSON.parse(cv), lt > ct));
+          if (m !== cv) { put(k, m, Date.now()); toPush.push(k); } else put(k, m, ct);
+          continue;
+        }
+        if (lt > ct) toPush.push(k); else put(k, cv, ct);  // yeni olan kazanır
+      } catch(e){}
+    }
+    this.ready = true;
+    toPush.forEach(k => this.push(k));
+    done(changed, false);
   }
 };
 
@@ -786,7 +856,7 @@ function loadAttempts(){
     a.s.forEach((x, i) => { if (ids[i] && Array.isArray(x)) o[ids[i]] = +((+x[0] || 0) - (+x[1] || 0) / 4).toFixed(2); });
     a.s = o; changed = true;
   }
-  if (changed) store.set("attempts", list);
+  if (changed) store.set("attempts", list, true);   // biçim dönüşümü: kullanıcı değişikliği sayılmaz
   return list;
 }
 let lastSave = 0;
@@ -799,8 +869,10 @@ function saveAttempt(){
   list.push({ t: Date.now(), m: mode, n: (attName.value.trim() || `Deneme ${list.filter(a => (a.m||"kpss")===mode).length+1}`).slice(0,30),
     p: ptype.value, net: +nets.reduce((a,x)=>a+x.net,0).toFixed(2), sc: +raw.toFixed(3),
     s: Object.fromEntries(nets.map(n => [n.id, +n.net.toFixed(2)])) });   // ders ders netler
-  while (JSON.stringify(list).length > 40000) list.shift();   // ~10 bulut parçası
+  let dropped = 0;
+  while (JSON.stringify(list).length > 80000) { list.shift(); dropped++; }   // ~20 bulut parçası (yaklaşık 600 deneme)
   store.set("attempts", list);
+  if (dropped) setTimeout(() => say(`Kayıt alanı doldu, en eski ${dropped} denemen silindi.`), 400);
   attName.value = ""; attType[mode] = ptype.value;   // Denemeler sekmesi bu türü göstersin
   hapticOk(); renderBuddy();
   say("Deneme kaydedildi ✅ Denemeler sekmesinden gelişimini görebilirsin.");
@@ -907,7 +979,11 @@ function renderAttempts(){
       ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>`;
 }
 function delAttempt(i){
-  ask("Bu deneme silinsin mi?", () => { const l = loadAttempts(); l.splice(i,1); store.set("attempts", l); renderAttempts(); renderBuddy(); });
+  ask("Bu deneme silinsin mi?", () => {
+    const l = loadAttempts(), [gone] = l.splice(i, 1);
+    if (gone) store.set("attDel", [...store.get("attDel", []), gone.t].slice(-300));   // diğer cihazda geri gelmesin
+    store.set("attempts", l); renderAttempts(); renderBuddy();
+  });
 }
 
 /* ---------- Buddy (kişisel koç) ---------- */
@@ -920,7 +996,7 @@ function getLog(){ return store.get(key("log"), {}); }
 function logStudy(min){
   const log = getLog(), k = dayKey();
   log[k] = Math.max(0, (log[k] || 0) + min);
-  const keys = Object.keys(log).sort(); while (keys.length > 120) delete log[keys.shift()];   // son 120 gün
+  const keys = Object.keys(log).filter(isDay).sort(); while (keys.length > 120) delete log[keys.shift()];   // son 120 gün
   store.set(key("log"), log); renderBuddy();
 }
 function addStudy(min){ logStudy(min); haptic(min > 0 ? "medium" : "light"); }
@@ -930,14 +1006,14 @@ function streaks(){
   let cur = 0, i = (log[dayKey()] || 0) >= need ? 0 : 1;   // bugün henüz tamamlanmadıysa seri dünden sayılır
   while ((log[dayKey(daysAgo(i))] || 0) >= need) { cur++; i++; }
   let best = 0, run = 0, prev = null;
-  for (const k of Object.keys(log).sort()) {
+  for (const k of Object.keys(log).filter(isDay).sort()) {
     if (log[k] < need) { run = 0; prev = k; continue; }
     const p = new Date(k + "T12:00"); p.setDate(p.getDate() - 1);
     run = prev === dayKey(p) && run > 0 ? run + 1 : 1; prev = k; best = Math.max(best, run);
   }
   // en uzun seri ayrıca saklanır; eski günler silinse de düşmez
   const kept = +store.get(key("best"), 0), b = Math.max(best, cur, kept);
-  if (b > kept) store.set(key("best"), b);
+  if (b > kept) store.set(key("best"), b, true);
   return { cur, best: b };
 }
 /* ===== Haftalık plan =====
@@ -963,17 +1039,15 @@ function planMeta(){
   return { queues, remaining, daysLeft, review, perDay, n, passed };
 }
 // k gün sonrası (0 = bugün) için konu seçimi: derslere sırayla dağıtılır, önceki günlerin konuları alınmış sayılır
-// Son 6 günün planlarında geçen konular (yeni gün planı bunları tekrar seçmez → tahmin ile gerçek plan aynı çıkar)
-function recentTopics(){
-  const plans = getPlans(), s = new Set();
-  for (let i = 1; i <= 6; i++) plans[dayKey(daysAgo(i))]?.tasks.forEach(t => t.topic && s.add(t.topic));
-  return s;
-}
+/* Konu seçimi: bir gün, kendinden önceki 6 günün planlarında geçen konuları tekrar seçmez.
+   Tahmin edilen her gün için bu 6 günlük pencere o güne göre kaydırılır → tahmin ile o gün gelince oluşan plan aynı olur. */
 function autoTopics(k, meta, exclude = []){
-  const subjects = M().subjects, tk = x => x.si + "_" + x.ti, tp = getPlans()[dayKey()];
-  const fixed = new Set(exclude), recent = recentTopics();
+  const subjects = M().subjects, tk = x => x.si + "_" + x.ti, plans = getPlans();
+  const topicsOf = (i) => new Set((plans[dayKey(daysAgo(-i))]?.tasks || []).filter(t => t.topic).map(t => t.topic));   // i: bugünden gün farkı
+  const hist = {}; for (let i = -6; i <= -1; i++) hist[i] = topicsOf(i);
+  const fixed = new Set(exclude), tp = plans[dayKey()];
   let start = 0;
-  if (k > 0 && tp?.gen) { tp.tasks.forEach(t => t.topic && recent.add(t.topic)); start = 1; }
+  if (k > 0 && tp?.gen) { hist[0] = topicsOf(0); start = 1; }
   const pick = (day, skip) => {
     const qs = meta.queues.map(q => ({ ...q, items: q.items.filter(x => !skip.has(tk(x))) })).filter(q => q.items.length);
     const off = (localDayNum() + day) % Math.max(1, qs.length), out = [];
@@ -983,10 +1057,13 @@ function autoTopics(k, meta, exclude = []){
   };
   let picks = [];
   for (let day = start; day <= k; day++) {
-    picks = pick(day, new Set([...fixed, ...recent]));
+    const recent = new Set(); for (let j = day - 6; j < day; j++) hist[j]?.forEach(x => recent.add(x));
+    // o güne önceden eklenmiş/taşınmış konular da o günün kümesine girer (gün gelince planda olacaklar)
+    const extra = day > 0 ? topicsOf(day) : new Set(), skipDay = day === k ? fixed : extra;
+    picks = pick(day, new Set([...skipDay, ...recent]));
     if (picks.length < meta.n)   // yeni konu kalmadıysa yakın zamanda planlananlardan tamamla
-      for (const m of pick(day, new Set([...fixed, ...picks.map(tk)]))) if (picks.length < meta.n && !picks.some(p => tk(p) === tk(m))) picks.push(m);
-    picks.forEach(p => recent.add(tk(p)));
+      for (const m of pick(day, new Set([...skipDay, ...picks.map(tk)]))) if (picks.length < meta.n && !picks.some(p => tk(p) === tk(m))) picks.push(m);
+    hist[day] = new Set([...picks.map(tk), ...extra]);
   }
   return picks.map(p => ({ id: `t${p.si}_${p.ti}`, title: p.t, sub: `${subjects[p.si].name} · konu çalış + 20 soru`, topic: `${p.si}_${p.ti}` }));
 }
@@ -997,9 +1074,9 @@ function fixedTasks(d){
   return t;
 }
 function getPlans(){ return store.get(key("plans"), {}); }
-function savePlans(p){
-  const cut = dayKey(daysAgo(35)); for (const k of Object.keys(p)) if (k < cut) delete p[k];   // son 5 hafta tutulur
-  store.set(key("plans"), p);
+function savePlans(p, auto){
+  const cut = dayKey(daysAgo(35)); for (const k of Object.keys(p)) if (isDay(k) && k < cut) delete p[k];   // son 5 hafta tutulur
+  store.set(key("plans"), p, auto);
 }
 function todayPlan(){
   const plans = getPlans(), k = dayKey(); let p = plans[k];
@@ -1008,7 +1085,7 @@ function todayPlan(){
     const extra = p?.tasks || [];                  // bu güne önceden eklenen/taşınan görevler
     p = { gen: true, tasks: [...autoTopics(0, planMeta(), extra.map(t => t.topic).filter(Boolean)), ...fixedTasks(new Date()), ...extra],
           done: p?.done?.length ? p.done : (old.day === k ? old.ids || [] : []) };
-    plans[k] = p; savePlans(plans);
+    plans[k] = p; savePlans(plans, true);   // otomatik oluşturma: buluttaki planı ezmesin
   }
   return p;
 }
@@ -1098,8 +1175,8 @@ function resetCoach(what){
   const M_ = mode.toUpperCase();   // sadece seçili sınav (KPSS ya da YKS) sıfırlanır
   const q = {
     today:  `${M_} için bugünkü çalışma süren ve plan işaretlerin silinsin mi?`,
-    topics: `${M_} konu işaretlerinin hepsi kaldırılsın mı? Bu geri alınamaz.`,
-    all:    `${M_} için tüm çalışma geçmişin, serin, günlük hedefin ve konu işaretlerin silinsin mi? Denemelerin kalır. Bu geri alınamaz.`,
+    topics: `${M_} konu işaretlerinin hepsi kaldırılsın mı? Bugünün planındaki konular da yenilenir. Bu geri alınamaz.`,
+    all:    `${M_} için tüm çalışma geçmişin, serin, günlük hedefin, konu işaretlerin ve haftalık planın (eklediğin görevler dahil) silinsin mi? Denemelerin kalır. Bu geri alınamaz.`,
   }[what];
   const go = () => {
     store.set(key("planDone"), {});
@@ -1107,13 +1184,17 @@ function resetCoach(what){
     if (what === "topics") {
       store.set(key("topics"), {});
       // bugünün planını yeni konulara göre yeniden kur (kendi görevlerin kalır)
-      if (tp) { plans[dayKey()] = { gen: false, tasks: tp.tasks.filter(t => (t.custom || t.id.startsWith("m")) && !t.moved), done: [] }; savePlans(plans); }
+      // bugünün planı yeni konulara göre yeniden kurulur; kendi görevlerin ve paragraf/tekrar işaretlerin korunur
+      if (tp) { plans[dayKey()] = { gen: false, tasks: tp.tasks.filter(t => (t.custom || t.id.startsWith("m")) && !t.moved), done: tp.done.filter(id => !/^t\d/.test(id)) }; savePlans(plans); }
     }
     else if (what === "today") {
-      const log = getLog(); delete log[dayKey()]; store.set(key("log"), log);
+      const log = getLog(); log[dayKey()] = 0; store.set(key("log"), log);   // 0 yazılır (silinirse birleştirmede geri gelirdi)
       if (tp) { tp.done = []; savePlans(plans); }   // taşınan görevler yerinde kalır (yoksa yarında kopyası olurdu)
     }
-    else { store.set(key("log"), {}); store.set(key("goal"), 120); store.set(key("topics"), {}); store.set(key("plans"), {}); }
+    else {   // __r: sıfırlama zamanı → eski kayıtlar başka cihazdan/buluttan geri gelmez
+      const now = Date.now();
+      store.set(key("log"), { __r: now }); store.set(key("goal"), 120); store.set(key("topics"), {}); store.set(key("plans"), { __r: now });
+    }
     if (what === "all") store.set(key("best"), 0);
     // Pomodoro sayacı iki sınav için ortak olduğundan sıfırlamada ona dokunulmaz
     hapticOk(); renderTopics(); renderBuddy();
@@ -1200,6 +1281,7 @@ function renderMode(){
   obpBox.style.display = mode === "yks" ? "block" : "none";
   scoreNote.textContent = M().note;
   tick(); renderScoreInputs(); renderDistSeg(); renderTopics(); renderAttempts(); renderBuddy();
+  renderBannerAd(ADS);   // reklam banner'ı seçili sınava göre
 }
 function initAll(){
   diploma.value = store.get("diploma", ""); obpHalf.checked = store.get("obpHalf", false);
@@ -1249,7 +1331,6 @@ function renderBannerAd(ads){
     <div class="muted">${esc(ad.text || "")}</div></div><span style="font-size:20px">›</span>`;
   adBanner.onclick = () => openAdLink(ad.link);
 }
-let ADS = [];
 fetch("ads.json?v=" + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : []).then(list => {
   ADS = Array.isArray(list) ? list : [];
   renderBannerAd(ADS);
@@ -1258,7 +1339,18 @@ fetch("ads.json?v=" + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : 
 document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => renderBannerAd(ADS)));
 
 // buluttan gelen veri farklıysa ekranı yenile (aynıysa yazmakta olan kullanıcıyı bölme)
-store.syncFromCloud(SYNC_KEYS, changed => { if (changed) initAll(); });
+// Buluttan eşitle: açılışta, uygulamaya geri dönülünce ve bulut okunamadıysa 30 sn'de bir tekrar
+let syncRetry = null;
+function runSync(){
+  clearTimeout(syncRetry);
+  store.syncFromCloud(SYNC_KEYS, (changed, failed) => {
+    if (changed) initAll();   // veri gerçekten değiştiyse ekranı yenile
+    if (failed) syncRetry = setTimeout(runSync, 30000);
+  });
+}
+runSync();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") runSync(); });
+try { if (inTG) tg.onEvent("activated", runSync); } catch(e){}
 </script>
 </body>
 </html>
