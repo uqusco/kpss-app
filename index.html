@@ -218,6 +218,7 @@ th{color:var(--hint);font-weight:500}
 <section class="tab" id="tab-deneme">
   <div class="card">
     <h2 id="attTitle">📈 Deneme Gelişimi</h2>
+    <div class="seg" id="attSeg" style="margin-bottom:10px;display:none"></div>
     <div id="chart"></div>
     <div class="grid2" style="margin-top:8px">
       <div><div class="muted">Son puan</div><b id="stLast">—</b></div>
@@ -441,19 +442,30 @@ const QUOTES = [
 
 /* ===================================================================== */
 const tg = window.Telegram?.WebApp;
-if (tg && tg.initData !== undefined) {
-  document.documentElement.classList.add("tg");
-  tg.ready(); tg.expand();
-  try { tg.setHeaderColor("secondary_bg_color"); } catch(e){}
-  const u = tg.initDataUnsafe?.user;
-  if (u?.first_name) document.getElementById("hello").textContent = `Merhaba ${u.first_name}! ${QUOTES[new Date().getDate()%QUOTES.length]}`;
+const inTG = !!(tg && tg.initData);                          // gerçekten Telegram içinde mi açıldı
+const can = (v) => { try { return inTG && tg.isVersionAtLeast(v); } catch(e){ return false; } };
+if (tg) {
+  try { tg.ready(); tg.expand(); } catch(e){}
+  if (inTG) {
+    document.documentElement.classList.add("tg");
+    try { tg.setHeaderColor("secondary_bg_color"); } catch(e){}
+    const u = tg.initDataUnsafe?.user;
+    if (u?.first_name) document.getElementById("hello").textContent = `Merhaba ${u.first_name}! ${QUOTES[new Date().getDate()%QUOTES.length]}`;
+  }
 }
-const haptic = (t="light") => { try { tg?.HapticFeedback?.impactOccurred(t); } catch(e){} };
-const say = (m) => tg?.showAlert ? tg.showAlert(m) : alert(m);
+const haptic = (t="light") => { try { if (can("6.1")) tg.HapticFeedback.impactOccurred(t); } catch(e){} };
+const hapticOk = () => { try { if (can("6.1")) tg.HapticFeedback.notificationOccurred("success"); } catch(e){} };
+// Telegram'ın kendi pencereleri (eski sürümde ya da tarayıcıda normal pencereye düşer)
+const say = (m) => { try { if (can("6.2")) return tg.showAlert(m); } catch(e){} alert(m); };
+const ask = (q, cb) => { try { if (can("6.2")) return tg.showConfirm(q, ok => ok && cb()); } catch(e){} if (confirm(q)) cb(); };
+const openTg = (url) => { try { if (inTG) return tg.openTelegramLink(url); } catch(e){} window.open(url, "_blank"); };
+const localDayNum = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
 const esc = s => String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = (v, d=3) => v.toFixed(d).replace(".", ",");
 
 /* ---------- Depolama: localStorage + Telegram CloudStorage (cihazlar arası) ---------- */
+// Sadece bu anahtarlar Telegram bulutuna yazılır ve cihazlar arası eşitlenir; diğerleri (girilen netler vb.) cihazda kalır
+const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","goal","planDone","planDone_yks"];
 const store = {
   get(k, def){ try { const v = localStorage.getItem("kpss_"+k); return v ? JSON.parse(v) : def; } catch(e){ return def; } },
   // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar; uzun değerler parçalara bölünür
@@ -461,7 +473,7 @@ const store = {
   set(k, v){
     const s = JSON.stringify(v);
     try { localStorage.setItem("kpss_"+k, s); } catch(e){}
-    if (!tg?.CloudStorage || !tg.isVersionAtLeast?.("6.9")) return;
+    if (!SYNC_KEYS.includes(k) || !can("6.9")) return;
     try {
       if (s.length < this.CHUNK) { tg.CloudStorage.setItem(k, s); return; }
       const n = Math.ceil(s.length / this.CHUNK);
@@ -470,7 +482,7 @@ const store = {
     } catch(e){}
   },
   syncFromCloud(keys, done){
-    if (!tg?.CloudStorage || !tg.isVersionAtLeast?.("6.9")) return done();
+    if (!can("6.9")) return done();
     const put = (k, v) => { try { localStorage.setItem("kpss_"+k, v); } catch(e){} };
     try {
       tg.CloudStorage.getItems(keys, (err, vals) => {
@@ -534,7 +546,8 @@ function tick(){
   const ms = Math.max(0, target - new Date());
   const d = Math.floor(ms/864e5), h = Math.floor(ms/36e5)%24, m = Math.floor(ms/6e4)%60, s = Math.floor(ms/1e3)%60;
   cdD.textContent=d; cdH.textContent=h; cdM.textContent=m; cdS.textContent=s;
-  cdExtra.textContent = ms===0 ? "Sınav günü geldi, başarılar! 🍀"
+  cdExtra.textContent = ms===0
+    ? (new Date() - target > 864e5 ? "Bu sınavın tarihi geçti. ✏️ Değiştir'den yeni sınavını seç." : "Sınav günü geldi, başarılar! 🍀")
     : `≈ ${Math.floor(d/7)} hafta · ${Math.floor(d/30)} ay · günde 3 saatle ~${d*3} saat çalışma`;
 }
 setInterval(tick, 1000);
@@ -556,7 +569,7 @@ function pomoDraw(){
 function pomoToggle(){ pomo.running ? pomoStop() : pomoStart(); haptic("medium"); }
 function pomoStart(){
   pomo.running = true; pomo.end = Date.now() + pomo.left*1000; pomoBtn.textContent = "⏸ Duraklat";
-  try { tg?.enableClosingConfirmation(); } catch(e){}
+  try { if (can("6.2")) tg.enableClosingConfirmation(); } catch(e){}
   pomo.timer = setInterval(() => {
     pomo.left = Math.max(0, (pomo.end - Date.now())/1000); pomoDraw();
     if (pomo.left <= 0) pomoDone();
@@ -564,12 +577,11 @@ function pomoStart(){
 }
 function pomoStop(){
   pomo.running = false; clearInterval(pomo.timer); pomoBtn.textContent = "▶ Başlat";
-  try { tg?.disableClosingConfirmation(); } catch(e){}
+  try { if (can("6.2")) tg.disableClosingConfirmation(); } catch(e){}
 }
 function pomoReset(){ pomoStop(); pomo.left = pomo.total; pomoDraw(); }
 function pomoDone(){
-  pomoStop();
-  try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
+  pomoStop(); hapticOk();
   if (pomo.focus) {
     const st = pomoStats(); st.count++; st.min += Math.round(pomo.total/60); store.set("pomo", st); renderPomoStats();
     logStudy(Math.round(pomo.total/60));
@@ -578,7 +590,7 @@ function pomoDone(){
   pomo.left = pomo.total; pomoDraw();
 }
 function pomoStats(){
-  const today = new Date().toISOString().slice(0,10), st = store.get("pomo", {});
+  const today = dayKey(), st = store.get("pomo", {});   // yerel tarih (UTC değil)
   return st.day===today ? st : { day: today, count: 0, min: 0 };
 }
 function renderPomoStats(){ const st = pomoStats(); pomoToday.textContent = st.count; pomoMin.textContent = st.min; }
@@ -666,30 +678,43 @@ function calc(){
 diploma.oninput = () => { store.set("diploma", diploma.value); calc(); };
 obpHalf.onchange = () => { store.set("obpHalf", obpHalf.checked); calc(); };
 
+// Denemeleri oku; ilk sürümde ders netleri [doğru, yanlış] dizisi olarak tutuluyordu, onları yeni biçime çevir
+function loadAttempts(){
+  const list = store.get("attempts", []);
+  if (!Array.isArray(list)) return [];
+  let changed = false;
+  for (const a of list) if (Array.isArray(a.s)) {
+    const ids = a.p === "P10" ? ["gy", "gk", "eb"] : ["gy", "gk"], o = {};
+    a.s.forEach((x, i) => { if (ids[i] && Array.isArray(x)) o[ids[i]] = +((+x[0] || 0) - (+x[1] || 0) / 4).toFixed(2); });
+    a.s = o; changed = true;
+  }
+  if (changed) store.set("attempts", list);
+  return list;
+}
 let lastSave = 0;
 function saveAttempt(){
   if (Date.now() - lastSave < 2000) return;   // butona çift basınca iki kez kaydetmesin
   const { nets, raw } = scoreFor(ptype.value);
   if (raw === null) { say(M().rule); return; }
   lastSave = Date.now();
-  const list = store.get("attempts", []);
+  const list = loadAttempts();
   list.push({ t: Date.now(), m: mode, n: (attName.value.trim() || `Deneme ${list.filter(a => (a.m||"kpss")===mode).length+1}`).slice(0,30),
     p: ptype.value, net: +nets.reduce((a,x)=>a+x.net,0).toFixed(2), sc: +raw.toFixed(3),
     s: Object.fromEntries(nets.map(n => [n.id, +n.net.toFixed(2)])) });   // ders ders netler
   while (JSON.stringify(list).length > 40000) list.shift();   // ~10 bulut parçası
   store.set("attempts", list);
-  attName.value = "";
-  try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
+  attName.value = ""; attType[mode] = ptype.value;   // Denemeler sekmesi bu türü göstersin
+  hapticOk(); renderBuddy();
   say("Deneme kaydedildi ✅ Denemeler sekmesinden gelişimini görebilirsin.");
 }
 function shareScore(){
   const { nets, raw } = scoreFor(ptype.value);
   if (raw === null) { say(M().rule); return; }
-  const lbl = curType().name.split(" – ")[0];
-  const text = `📊 ${mode.toUpperCase()} ${lbl} sonucum\n` + nets.map(n=>`• ${n.name}: ${fmt(n.net,2)} net`).join("\n")
+  const lbl = curType().name.split(" – ")[0], groups = M().groups || {}, gn = groupNets(nets);
+  const totals = Object.keys(groups).filter(g => g in gn).map(g => `${groups[g]}: ${fmt(gn[g], 2)} net`).join(" · ");
+  const text = `📊 ${mode.toUpperCase()} ${lbl} sonucum\n` + (totals ? totals + "\n" : "") + nets.map(n=>`• ${n.name}: ${fmt(n.net,2)} net`).join("\n")
     + `\n🎯 ${lbl} puanı: ${fmt(raw)}\n\nSen de hesapla 👇`;
-  const url = `https://t.me/share/url?url=${encodeURIComponent(CONFIG.APP_LINK)}&text=${encodeURIComponent(text)}`;
-  tg?.openTelegramLink ? tg.openTelegramLink(url) : window.open(url, "_blank");
+  openTg(`https://t.me/share/url?url=${encodeURIComponent(CONFIG.APP_LINK)}&text=${encodeURIComponent(text)}`);
 }
 
 /* ---------- Soru dağılımı ---------- */
@@ -732,9 +757,18 @@ function renderTopics(){
 }
 
 /* ---------- Denemeler ---------- */
+const attType = {};   // Denemeler sekmesinde seçili puan türü (mod başına)
 function renderAttempts(){
-  const all = store.get("attempts", []).map((a,i)=>({...a, i})), list = all.filter(a => (a.m||"kpss") === mode);
-  attTitle.textContent = `📈 ${mode.toUpperCase()} Deneme Gelişimi`;
+  const all = loadAttempts().map((a,i)=>({...a, i})), modeList = all.filter(a => (a.m||"kpss") === mode);
+  // Farklı puan türleri (P3/P10, TYT/SAY…) aynı grafikte karışmasın: türe göre ayır
+  const types = Object.keys(M().types).filter(t => modeList.some(a => a.p === t));
+  if (!types.includes(attType[mode])) attType[mode] = modeList.length ? modeList.at(-1).p : null;
+  const sel = attType[mode], list = modeList.filter(a => a.p === sel);
+  const tname = t => t === "SOZ" ? "SÖZ" : t === "DIL" ? "DİL" : t;
+  attSeg.style.display = types.length > 1 ? "flex" : "none";
+  attSeg.innerHTML = types.map(t => `<button class="${t === sel ? "on" : ""}" data-t="${t}">${tname(t)} (${modeList.filter(a => a.p === t).length})</button>`).join("");
+  attSeg.querySelectorAll("button").forEach(b => b.onclick = () => { attType[mode] = b.dataset.t; haptic(); renderAttempts(); });
+  attTitle.textContent = `📈 ${mode.toUpperCase()}${sel ? " " + tname(sel) : ""} Deneme Gelişimi`;
   stCount.textContent = list.length;
   if (!list.length){
     chart.innerHTML = `<p class="muted">Henüz ${mode.toUpperCase()} denemesi yok. Puan sekmesinde hesaplayıp "Denemeye kaydet"e bas.</p>`;
@@ -775,8 +809,7 @@ function renderAttempts(){
       ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>`;
 }
 function delAttempt(i){
-  const go = () => { const l = store.get("attempts",[]); l.splice(i,1); store.set("attempts", l); renderAttempts(); };
-  tg?.showConfirm ? tg.showConfirm("Bu deneme silinsin mi?", ok=>ok&&go()) : (confirm("Bu deneme silinsin mi?") && go());
+  ask("Bu deneme silinsin mi?", () => { const l = loadAttempts(); l.splice(i,1); store.set("attempts", l); renderAttempts(); renderBuddy(); });
 }
 
 /* ---------- Buddy (kişisel koç) ---------- */
@@ -817,7 +850,7 @@ function buildPlan(){
   const perDay = remaining ? Math.ceil(remaining / studyDays) : 0;
   const n = Math.min(4, Math.max(remaining ? 1 : 0, perDay));
   // derslere sırayla dağıt (bugün hep aynı plan çıksın diye sıra sabit)
-  const offset = Math.floor(Date.now() / 864e5) % Math.max(1, queues.length), picks = [];
+  const offset = localDayNum() % Math.max(1, queues.length), picks = [];
   for (let r = 0; picks.length < n && r < 50; r++)
     for (let j = 0; j < queues.length && picks.length < n; j++) {
       const qd = queues[(j + offset) % queues.length]; if (qd.items[r]) picks.push(qd.items[r]);
@@ -835,8 +868,7 @@ function togglePlan(id, on){
 }
 function finishTopic(k){
   const d = store.get(key("topics"), {}); d[k] = 1; store.set(key("topics"), d);
-  try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
-  renderTopics(); renderBuddy();
+  hapticOk(); renderTopics(); renderBuddy();
 }
 function resetCoach(what){
   const today = what === "today";
@@ -849,10 +881,9 @@ function resetCoach(what){
     else { store.set("log", {}); store.set("goal", 120); }
     store.set("planDone", empty); store.set("planDone_yks", empty);
     store.set("pomo", { day: dayKey(), count: 0, min: 0 }); renderPomoStats();
-    try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
-    renderBuddy();
+    hapticOk(); renderBuddy();
   };
-  tg?.showConfirm ? tg.showConfirm(q, ok => ok && go()) : (confirm(q) && go());
+  ask(q, go);
 }
 function goPomodoro(){ document.querySelector('nav button[data-tab="sayac"]').click(); setTimeout(() => pomoBtn.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }
 function renderBuddy(){
@@ -863,7 +894,7 @@ function renderBuddy(){
   bdToday.textContent = `${today} / ${goal} dk`;
   bdTodayBar.style.width = Math.min(100, today / goal * 100) + "%";
   // Buddy'nin mesajı
-  const name = tg?.initDataUnsafe?.user?.first_name || "";
+  const name = esc(inTG ? tg.initDataUnsafe?.user?.first_name || "" : "");
   let msg;
   if (today === 0) msg = `${name ? name + ", b" : "B"}ugün henüz başlamadık. ${cur ? `${cur} günlük serin var, bozmayalım! ` : ""}25 dakikalık bir odakla başlayalım mı? <br><button class="small" style="margin-top:8px" onclick="goPomodoro()">▶ Pomodoro'ya git</button>`;
   else if (today < goal) msg = `Güzel gidiyorsun! 💪 Hedefe <b>${goal - today} dk</b> kaldı. ${today < STREAK_MIN() ? `Seri için en az ${STREAK_MIN()} dk lazım.` : "Bugünün serisi kazanıldı ✅"}`;
@@ -894,10 +925,15 @@ function renderBuddy(){
   const prog = subjects.map((s, si) => ({ s, p: s.topics.filter((_, ti) => td[si + "_" + ti]).length / s.topics.length }));
   const weak = prog.filter(x => x.p < 1).sort((a, b) => a.p - b.p || b.s.q - a.s.q)[0];
   if (weak) tips.push(`📉 En geride kalan ders: <b>${weak.s.name}</b> (%${Math.round(weak.p * 100)} bitti, sınavda ${weak.s.q} soru).`);
-  const atts = store.get("attempts", []).filter(a => (a.m || "kpss") === mode);
-  if (atts.length >= 2) {
-    const d = atts.at(-1).sc - atts.at(-2).sc;
-    tips.push(d >= 0 ? `📈 Son denemede puanın <b>${fmt(d, 2)}</b> arttı, tebrikler!` : `📉 Son denemede puanın <b>${fmt(-d, 2)}</b> düştü. Yanlışlarını incele, moral bozmak yok.`);
+  const atts = loadAttempts().filter(a => (a.m || "kpss") === mode), lastA = atts.at(-1);
+  const prevA = lastA && atts.slice(0, -1).reverse().find(a => a.p === lastA.p);   // aynı puan türündeki bir önceki
+  if (lastA && prevA) {
+    const d = lastA.sc - prevA.sc;
+    tips.push(d >= 0 ? `📈 Son ${lastA.p} denemende puanın <b>${fmt(d, 2)}</b> arttı, tebrikler!` : `📉 Son ${lastA.p} denemende puanın <b>${fmt(-d, 2)}</b> düştü. Yanlışlarını incele, moral bozmak yok.`);
+    if (lastA.s && prevA.s) {   // en çok düşen ders
+      const drops = Object.keys(lastA.s).filter(id => id in prevA.s).map(id => [id, lastA.s[id] - prevA.s[id]]).sort((a, b) => a[1] - b[1]);
+      if (drops.length && drops[0][1] < 0) tips.push(`🔻 En çok düşen ders: <b>${esc(M().tests[drops[0][0]]?.[0] || drops[0][0])}</b> (${fmt(drops[0][1], 2)} net). Bu hafta ona biraz daha zaman ayır.`);
+    }
   } else tips.push("📝 Henüz yeterli deneme yok. Haftada en az 1 deneme çözüp kaydedersen gelişimini takip ederim.");
   const avg = Math.round(vals7.reduce((a, b) => a + b, 0) / 7);
   if (avg) tips.push(`⏱️ Son 7 günde günlük ortalaman <b>${avg} dk</b>${avg < goal ? `, hedefin ${goal} dk. Biraz daha artırabiliriz.` : ", hedefinin üstünde 👏"}`);
@@ -930,8 +966,9 @@ initAll();
 /* ---------- Reklamlar (ads.json dosyasından okunur) ---------- */
 function openAdLink(url){
   if (!url) return;
-  if (/^https:\/\/t\.me\//.test(url) && tg?.openTelegramLink) tg.openTelegramLink(url);
-  else if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank");
+  if (/^https:\/\/t\.me\//.test(url)) return openTg(url);
+  try { if (inTG) return tg.openLink(url); } catch(e){}
+  window.open(url, "_blank");
 }
 function activeAds(list, place){
   const now = new Date();
@@ -976,7 +1013,7 @@ fetch("ads.json?v=" + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : 
 }).catch(() => {});
 document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => renderBannerAd(ADS)));
 
-store.syncFromCloud(["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","goal","planDone","planDone_yks"], initAll);
+store.syncFromCloud(SYNC_KEYS, initAll);
 </script>
 </body>
 </html>
