@@ -289,12 +289,13 @@ th{color:var(--hint);font-weight:500}
     <div class="stack">
       <button class="ghost" style="width:100%" onclick="resetCoach('today')">Bugünü sıfırla</button>
       <button class="ghost" style="width:100%" onclick="resetCoach('topics')" id="rsTopicsBtn">Konu işaretlerini sıfırla</button>
-      <button class="ghost" style="width:100%;color:var(--danger)" onclick="resetCoach('all')">Tümünü sıfırla</button>
+      <button class="ghost" style="width:100%;color:var(--danger)" onclick="resetCoach('all')" id="rsAllBtn">Tümünü sıfırla</button>
     </div>
     <p class="muted" style="margin:10px 0 0">
+      Sadece üstte seçili sınav (<b id="rsMode">KPSS</b>) sıfırlanır, diğerine dokunulmaz.<br>
       <b>Bugünü sıfırla:</b> bugünkü çalışma süresi ve plan işaretleri.<br>
-      <b>Konu işaretleri:</b> seçili sınavın (KPSS/YKS) bitirdiğin konuları.<br>
-      <b>Tümünü sıfırla:</b> çalışma geçmişi, seri, hedef ve iki sınavın konu işaretleri.<br>
+      <b>Konu işaretleri:</b> bitirdiğin konular.<br>
+      <b>Tümünü sıfırla:</b> çalışma geçmişi, seri, hedef ve konu işaretleri.<br>
       Denemelerin hiçbirinde silinmez.</p>
   </div>
 </section>
@@ -470,7 +471,7 @@ const fmt = (v, d=3) => v.toFixed(d).replace(".", ",");
 
 /* ---------- Depolama: localStorage + Telegram CloudStorage (cihazlar arası) ---------- */
 // Sadece bu anahtarlar Telegram bulutuna yazılır ve cihazlar arası eşitlenir; diğerleri (girilen netler vb.) cihazda kalır
-const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","goal","planDone","planDone_yks"];
+const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","log_yks","goal","goal_yks","planDone","planDone_yks"];
 const store = {
   get(k, def){ try { const v = localStorage.getItem("kpss_"+k); return v ? JSON.parse(v) : def; } catch(e){ return def; } },
   // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar; uzun değerler parçalara bölünür
@@ -820,17 +821,18 @@ function delAttempt(i){
 /* ---------- Buddy (kişisel koç) ---------- */
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const daysAgo = (n) => { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() - n); return d; };
-const getGoal = () => +store.get("goal", 120);
+// Koç verileri (çalışma geçmişi, hedef, plan) KPSS ve YKS için ayrı tutulur
+const getGoal = () => +store.get(key("goal"), 120);
 const STREAK_MIN = () => Math.min(30, getGoal());   // seri için günde en az bu kadar dakika
-function getLog(){ return store.get("log", {}); }
+function getLog(){ return store.get(key("log"), {}); }
 function logStudy(min){
   const log = getLog(), k = dayKey();
   log[k] = Math.max(0, (log[k] || 0) + min);
   const keys = Object.keys(log).sort(); while (keys.length > 120) delete log[keys.shift()];   // son 120 gün
-  store.set("log", log); renderBuddy();
+  store.set(key("log"), log); renderBuddy();
 }
 function addStudy(min){ logStudy(min); haptic(min > 0 ? "medium" : "light"); }
-function setGoal(v){ store.set("goal", +v); haptic(); renderBuddy(); }
+function setGoal(v){ store.set(key("goal"), +v); haptic(); renderBuddy(); }
 function streaks(){
   const log = getLog(), need = STREAK_MIN();
   let cur = 0, i = (log[dayKey()] || 0) >= need ? 0 : 1;   // bugün henüz tamamlanmadıysa seri dünden sayılır
@@ -876,20 +878,18 @@ function finishTopic(k){
   hapticOk(); renderTopics(); renderBuddy();
 }
 function resetCoach(what){
+  const M_ = mode.toUpperCase();   // sadece seçili sınav (KPSS ya da YKS) sıfırlanır
   const q = {
-    today:  "Bugünkü çalışma süren ve plan işaretlerin silinsin mi?",
-    topics: `${mode.toUpperCase()} konu işaretlerinin hepsi kaldırılsın mı? Bu geri alınamaz.`,
-    all:    "Tüm çalışma geçmişin, serin, günlük hedefin ve KPSS/YKS konu işaretlerin silinsin mi? Denemelerin kalır. Bu geri alınamaz.",
+    today:  `${M_} için bugünkü çalışma süren ve plan işaretlerin silinsin mi?`,
+    topics: `${M_} konu işaretlerinin hepsi kaldırılsın mı? Bu geri alınamaz.`,
+    all:    `${M_} için tüm çalışma geçmişin, serin, günlük hedefin ve konu işaretlerin silinsin mi? Denemelerin kalır. Bu geri alınamaz.`,
   }[what];
   const go = () => {
-    const empty = { day: dayKey(), ids: [] };
-    if (what === "topics") { store.set(key("topics"), {}); store.set(key("planDone"), empty); }
-    else {
-      if (what === "today") { const log = getLog(); delete log[dayKey()]; store.set("log", log); }
-      else { store.set("log", {}); store.set("goal", 120); store.set("topics", {}); store.set("topics_yks", {}); }
-      store.set("planDone", empty); store.set("planDone_yks", empty);
-      store.set("pomo", { day: dayKey(), count: 0, min: 0 }); renderPomoStats();
-    }
+    store.set(key("planDone"), { day: dayKey(), ids: [] });
+    if (what === "topics") store.set(key("topics"), {});
+    else if (what === "today") { const log = getLog(); delete log[dayKey()]; store.set(key("log"), log); }
+    else { store.set(key("log"), {}); store.set(key("goal"), 120); store.set(key("topics"), {}); }
+    if (what !== "topics") { store.set("pomo", { day: dayKey(), count: 0, min: 0 }); renderPomoStats(); }
     hapticOk(); renderTopics(); renderBuddy();
   };
   ask(q, go);
@@ -900,6 +900,8 @@ function renderBuddy(){
   const plan = buildPlan(), pd = planDone(), doneCount = plan.tasks.filter(t => pd.ids.includes(t.id)).length;
   bdGoal.value = String(goal);
   rsTopicsBtn.textContent = `${mode.toUpperCase()} konu işaretlerini sıfırla`;
+  rsMode.textContent = mode.toUpperCase();
+  rsAllBtn.textContent = `${mode.toUpperCase()} tümünü sıfırla`;
   bdStreak.textContent = cur; bdBest.textContent = best;
   bdToday.textContent = `${today} / ${goal} dk`;
   bdTodayBar.style.width = Math.min(100, today / goal * 100) + "%";
