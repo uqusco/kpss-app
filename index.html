@@ -74,6 +74,19 @@ th{color:var(--hint);font-weight:500}
 .distrow{display:grid;grid-template-columns:120px 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);margin:0}
 .check input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
+/* Reklam */
+.adov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
+.adov.show{display:flex}
+.adbox{background:var(--bg);border-radius:18px;max-width:420px;width:100%;overflow:hidden;position:relative}
+.adbox img{width:100%;display:block;max-height:60vh;object-fit:cover}
+.adbody{padding:14px}
+.adbody h3{margin:0 0 6px;font-size:17px}
+.adbody p{margin:0 0 12px;font-size:14px;color:var(--text)}
+.adclose{position:absolute;top:10px;right:10px;background:rgba(0,0,0,.6);color:#fff;border-radius:99px;padding:6px 12px;font-size:13px;font-weight:600}
+.adclose:disabled{opacity:.85}
+.adtag{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px}
+.adbanner{display:flex;gap:12px;align-items:center;cursor:pointer}
+.adbanner img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none}
 </style>
 </head>
 <body>
@@ -89,6 +102,7 @@ th{color:var(--hint);font-weight:500}
 <main>
 <!-- ============ SAYAÇ ============ -->
 <section class="tab active" id="tab-sayac">
+  <div class="card adbanner" id="adBanner" style="display:none"></div>
   <div class="card">
     <div class="row" style="justify-content:space-between">
       <h2 id="examName" style="margin:0">Sınav</h2>
@@ -640,6 +654,56 @@ function initAll(){
   renderPomoStats(); pomoDraw(); renderMode();
 }
 initAll();
+
+/* ---------- Reklamlar (ads.json dosyasından okunur) ---------- */
+function openAdLink(url){
+  if (!url) return;
+  if (/^https:\/\/t\.me\//.test(url) && tg?.openTelegramLink) tg.openTelegramLink(url);
+  else if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank");
+}
+function activeAds(list, place){
+  const now = new Date();
+  return (list || []).filter(a => (a.where || "popup") === place
+    && (!a.start || new Date(a.start) <= now) && (!a.end || new Date(a.end + (a.end.length <= 10 ? "T23:59:59" : "")) >= now)
+    && (!a.mode || a.mode === mode));
+}
+function showPopupAd(ad){
+  const seen = store.get("adSeen", {}), last = seen[ad.id] || 0;
+  if (Date.now() - last < (ad.everyHours ?? 6) * 36e5) return;
+  seen[ad.id] = Date.now(); store.set("adSeen", seen);
+  const ov = document.createElement("div"); ov.className = "adov show";
+  ov.innerHTML = `<div class="adbox">
+      ${ad.image ? `<img src="${esc(ad.image)}" alt="">` : ""}
+      <button class="adclose" disabled>${ad.seconds ?? 5}</button>
+      <div class="adbody"><div class="adtag">Sponsorlu</div>
+        ${ad.title ? `<h3>${esc(ad.title)}</h3>` : ""}${ad.text ? `<p>${esc(ad.text)}</p>` : ""}
+        ${ad.link ? `<button style="width:100%" class="adgo">${esc(ad.button || "İncele")}</button>` : ""}</div></div>`;
+  document.body.appendChild(ov);
+  const close = ov.querySelector(".adclose"); let left = ad.seconds ?? 5;
+  const t = setInterval(() => {
+    left--; if (left > 0) { close.textContent = left; return; }
+    clearInterval(t); close.textContent = "✕ Kapat"; close.disabled = false;
+  }, 1000);
+  close.onclick = () => { if (!close.disabled) ov.remove(); };
+  ov.querySelector(".adgo")?.addEventListener("click", () => openAdLink(ad.link));
+}
+function renderBannerAd(ads){
+  const ad = activeAds(ads, "banner")[0];
+  if (!ad) { adBanner.style.display = "none"; return; }
+  adBanner.style.display = "flex";
+  adBanner.innerHTML = `${ad.image ? `<img src="${esc(ad.image)}" alt="">` : ""}
+    <div style="flex:1;min-width:0"><div class="adtag">Sponsorlu</div><b>${esc(ad.title || "")}</b>
+    <div class="muted">${esc(ad.text || "")}</div></div><span style="font-size:20px">›</span>`;
+  adBanner.onclick = () => openAdLink(ad.link);
+}
+let ADS = [];
+fetch("ads.json?v=" + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : []).then(list => {
+  ADS = Array.isArray(list) ? list : [];
+  renderBannerAd(ADS);
+  const p = activeAds(ADS, "popup")[0]; if (p) setTimeout(() => showPopupAd(p), 1500);
+}).catch(() => {});
+document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => renderBannerAd(ADS)));
+
 store.syncFromCloud(["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo"], initAll);
 </script>
 </body>
