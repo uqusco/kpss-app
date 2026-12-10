@@ -64,6 +64,10 @@ nav button{flex:1;background:none;color:var(--hint);padding:6px 0;font-size:11px
 .week .d{font-size:11px;color:var(--hint)}
 .week .goal{position:absolute;left:0;right:0;border-top:1.5px dashed var(--warn)}
 .tip{padding:6px 0;font-size:14px}
+tr.hassub td{border-bottom:0;padding-bottom:2px}
+tr.subrow td{padding-top:0}
+.chip{display:inline-block;background:var(--bg2);border-radius:99px;padding:2px 8px;margin:2px 4px 2px 0;font-size:12px;color:var(--hint)}
+.chip b{color:var(--text);font-weight:600}
 nav button span{font-size:20px;line-height:1}
 nav button.active{color:var(--accent)}
 .tab{display:none}.tab.active{display:block}
@@ -219,6 +223,7 @@ th{color:var(--hint);font-weight:500}
       <div><div class="muted">Ortalama net</div><b id="stAvg">—</b></div>
       <div><div class="muted">Deneme sayısı</div><b id="stCount">0</b></div>
     </div>
+    <div id="subjNets"></div>
   </div>
   <div class="card">
     <h2>📝 Kayıtlı Denemeler</h2>
@@ -308,7 +313,8 @@ const MODES = {
       { id: "onlisans",name: "KPSS Önlisans",         date: "2028-10-08T10:15", tentative: true },
       { id: "orta",    name: "KPSS Ortaöğretim",      date: "2028-10-22T10:15", tentative: true },
     ],
-    tests: { gy: ["Genel Yetenek", 60], gk: ["Genel Kültür", 60], eb: ["Eğitim Bilimleri", 80] },
+    // [ad, soru sayısı, kısa ad]
+    tests: { gy: ["Genel Yetenek", 60, "GY"], gk: ["Genel Kültür", 60, "GK"], eb: ["Eğitim Bilimleri", 80, "EB"] },
     types: {
       P3:  { name: "P3 – Lisans (Memurluk)", year: 2026, base: 49.22571, coef: { gy: 0.501646, gk: 0.365939 } },
       P10: { name: "P10 – Öğretmenlik (GY-GK + Eğitim Bil.)", year: 2024, base: 40.731887, coef: { gy: 0.392025, gk: 0.333457, eb: 0.328225 } },
@@ -357,11 +363,11 @@ const MODES = {
       { id: "ydt", name: "YKS 2027 – YDT", date: "2027-06-20T15:45" },
     ],
     tests: {
-      tytTur: ["TYT Türkçe", 40], tytSos: ["TYT Sosyal Bilimler", 20], tytMat: ["TYT Temel Matematik", 40], tytFen: ["TYT Fen Bilimleri", 20],
-      aytMat: ["AYT Matematik", 40], aytFiz: ["AYT Fizik", 14], aytKim: ["AYT Kimya", 13], aytBio: ["AYT Biyoloji", 13],
-      aytEdb: ["AYT Türk Dili ve Edebiyatı", 24], aytTar1: ["AYT Tarih-1", 10], aytCog1: ["AYT Coğrafya-1", 6],
-      aytTar2: ["AYT Tarih-2", 11], aytCog2: ["AYT Coğrafya-2", 11], aytFel: ["AYT Felsefe Grubu", 12], aytDin: ["AYT Din Kültürü", 6],
-      ydt: ["YDT Yabancı Dil", 80],
+      tytTur: ["TYT Türkçe", 40, "Türkçe"], tytSos: ["TYT Sosyal Bilimler", 20, "Sosyal"], tytMat: ["TYT Temel Matematik", 40, "Mat"], tytFen: ["TYT Fen Bilimleri", 20, "Fen"],
+      aytMat: ["AYT Matematik", 40, "AYT Mat"], aytFiz: ["AYT Fizik", 14, "Fizik"], aytKim: ["AYT Kimya", 13, "Kimya"], aytBio: ["AYT Biyoloji", 13, "Biyoloji"],
+      aytEdb: ["AYT Türk Dili ve Edebiyatı", 24, "Edebiyat"], aytTar1: ["AYT Tarih-1", 10, "Tarih-1"], aytCog1: ["AYT Coğrafya-1", 6, "Coğ-1"],
+      aytTar2: ["AYT Tarih-2", 11, "Tarih-2"], aytCog2: ["AYT Coğrafya-2", 11, "Coğ-2"], aytFel: ["AYT Felsefe Grubu", 12, "Felsefe"], aytDin: ["AYT Din Kültürü", 6, "Din"],
+      ydt: ["YDT Yabancı Dil", 80, "YDT"],
     },
     types: {
       TYT: { name: "TYT", year: 2026, base: 150.67862, coef: { tytTur: 2.7138, tytSos: 3.13278, tytMat: 3.24835, tytFen: 2.578595 } },
@@ -430,17 +436,39 @@ const fmt = (v, d=3) => v.toFixed(d).replace(".", ",");
 /* ---------- Depolama: localStorage + Telegram CloudStorage (cihazlar arası) ---------- */
 const store = {
   get(k, def){ try { const v = localStorage.getItem("kpss_"+k); return v ? JSON.parse(v) : def; } catch(e){ return def; } },
+  // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar; uzun değerler parçalara bölünür
+  CHUNK: 4000,
   set(k, v){
     const s = JSON.stringify(v);
     try { localStorage.setItem("kpss_"+k, s); } catch(e){}
-    try { if (tg?.CloudStorage && s.length < 4000) tg.CloudStorage.setItem(k, s); } catch(e){}
+    if (!tg?.CloudStorage || !tg.isVersionAtLeast?.("6.9")) return;
+    try {
+      if (s.length < this.CHUNK) { tg.CloudStorage.setItem(k, s); return; }
+      const n = Math.ceil(s.length / this.CHUNK);
+      for (let i = 0; i < n; i++) tg.CloudStorage.setItem(`${k}_c${i}`, s.slice(i * this.CHUNK, (i + 1) * this.CHUNK));
+      tg.CloudStorage.setItem(k, "__chunks:" + n);
+    } catch(e){}
   },
   syncFromCloud(keys, done){
     if (!tg?.CloudStorage || !tg.isVersionAtLeast?.("6.9")) return done();
+    const put = (k, v) => { try { localStorage.setItem("kpss_"+k, v); } catch(e){} };
     try {
       tg.CloudStorage.getItems(keys, (err, vals) => {
-        if (!err && vals) for (const k of keys) if (vals[k]) { try { localStorage.setItem("kpss_"+k, vals[k]); } catch(e){} }
-        done();
+        if (err || !vals) return done();
+        const chunked = {};
+        for (const k of keys) {
+          const v = vals[k]; if (!v) continue;
+          if (v.startsWith("__chunks:")) chunked[k] = +v.slice(9); else put(k, v);
+        }
+        const parts = Object.entries(chunked).flatMap(([k, n]) => [...Array(n)].map((_, i) => `${k}_c${i}`));
+        if (!parts.length) return done();
+        tg.CloudStorage.getItems(parts, (err2, pv) => {
+          if (!err2 && pv) for (const [k, n] of Object.entries(chunked)) {
+            const s = [...Array(n)].map((_, i) => pv[`${k}_c${i}`] || "").join("");
+            try { JSON.parse(s); put(k, s); } catch(e){}   // eksik parça varsa yerel kaydı bozma
+          }
+          done();
+        });
       });
     } catch(e){ done(); }
   }
@@ -607,13 +635,17 @@ function calc(){
 diploma.oninput = () => { store.set("diploma", diploma.value); calc(); };
 obpHalf.onchange = () => { store.set("obpHalf", obpHalf.checked); calc(); };
 
+let lastSave = 0;
 function saveAttempt(){
+  if (Date.now() - lastSave < 2000) return;   // butona çift basınca iki kez kaydetmesin
   const { nets, raw } = scoreFor(ptype.value);
   if (raw === null) { say(M().rule); return; }
+  lastSave = Date.now();
   const list = store.get("attempts", []);
   list.push({ t: Date.now(), m: mode, n: (attName.value.trim() || `Deneme ${list.filter(a => (a.m||"kpss")===mode).length+1}`).slice(0,30),
-    p: ptype.value, net: +nets.reduce((a,x)=>a+x.net,0).toFixed(2), sc: +raw.toFixed(3) });
-  while (JSON.stringify(list).length > 3900) list.shift();   // CloudStorage limiti
+    p: ptype.value, net: +nets.reduce((a,x)=>a+x.net,0).toFixed(2), sc: +raw.toFixed(3),
+    s: Object.fromEntries(nets.map(n => [n.id, +n.net.toFixed(2)])) });   // ders ders netler
+  while (JSON.stringify(list).length > 40000) list.shift();   // ~10 bulut parçası
   store.set("attempts", list);
   attName.value = "";
   try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
@@ -675,7 +707,7 @@ function renderAttempts(){
   stCount.textContent = list.length;
   if (!list.length){
     chart.innerHTML = `<p class="muted">Henüz ${mode.toUpperCase()} denemesi yok. Puan sekmesinde hesaplayıp "Denemeye kaydet"e bas.</p>`;
-    attemptList.innerHTML = ""; stLast.textContent = stBest.textContent = stAvg.textContent = "—"; return;
+    attemptList.innerHTML = subjNets.innerHTML = ""; stLast.textContent = stBest.textContent = stAvg.textContent = "—"; return;
   }
   stLast.textContent = fmt(list.at(-1).sc, 2);
   stBest.textContent = fmt(Math.max(...list.map(a=>a.sc)), 2);
@@ -692,11 +724,24 @@ function renderAttempts(){
     <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
     ${pts.map((a,i)=>`<circle cx="${x(i)}" cy="${y(a.sc)}" r="4" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>`).join("")}
   </svg><p class="muted" style="margin:0;text-align:center">Son ${pts.length} deneme · ham puan</p>`;
+  const T = M().tests, short = id => (T[id] && T[id][2]) || id;
+  // Ders ders: son deneme ve aynı türdeki bir önceki denemeyle fark
+  const last = list.at(-1), prev = list.slice(0, -1).reverse().find(a => a.p === last.p && a.s);
+  subjNets.innerHTML = !last.s ? "" : `<h2 style="margin:14px 0 6px;font-size:15px">📚 Son deneme · ders ders</h2>
+    <table><tr><th>Ders</th><th style="text-align:right">Net</th><th style="text-align:right">${prev ? "Önceki" : ""}</th><th style="text-align:right">${prev ? "Fark" : ""}</th></tr>` +
+    Object.entries(last.s).map(([id, n]) => {
+      const p = prev?.s?.[id], d = p === undefined ? null : n - p;
+      const col = d === null || d === 0 ? "var(--hint)" : d > 0 ? "var(--ok)" : "var(--danger)";
+      return `<tr><td>${esc(T[id]?.[0] || id)}</td><td style="text-align:right"><b>${fmt(n, 2)}</b></td>
+        <td style="text-align:right" class="muted">${p === undefined ? "" : fmt(p, 2)}</td>
+        <td style="text-align:right;color:${col};font-weight:600">${d === null ? "" : (d > 0 ? "▲ +" : d < 0 ? "▼ " : "") + fmt(d, 2)}</td></tr>`;
+    }).join("") + `</table>`;
   attemptList.innerHTML = `<table><tr><th>Deneme</th><th>Tür</th><th>Net</th><th>Puan</th><th></th></tr>` +
-    list.slice().reverse().map(a=>`<tr>
+    list.slice().reverse().map(a=>`<tr class="${a.s ? "hassub" : ""}">
       <td>${esc(a.n)}<div class="muted" style="font-size:11px">${new Date(a.t).toLocaleDateString("tr-TR")}</div></td>
-      <td>${esc(a.p)}</td><td>${a.net}</td><td><b>${fmt(a.sc, 2)}</b></td>
-      <td><button class="small ghost" onclick="delAttempt(${a.i})">🗑</button></td></tr>`).join("") + `</table>`;
+      <td>${esc(a.p)}</td><td>${fmt(a.net, 2)}</td><td><b>${fmt(a.sc, 2)}</b></td>
+      <td><button class="small ghost" onclick="delAttempt(${a.i})">🗑</button></td></tr>
+      ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>`;
 }
 function delAttempt(i){
   const go = () => { const l = store.get("attempts",[]); l.splice(i,1); store.set("attempts", l); renderAttempts(); };
