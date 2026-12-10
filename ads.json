@@ -1,1 +1,22 @@
-[]
+[
+  {
+    "id": "kpssya-popup",
+    "where": "popup",
+    "title": "📚 KPSS PDF, Notlar ve Denemeler",
+    "text": "Ücretsiz PDF'ler, konu notları ve denemeler için 13 binden fazla kişinin takip ettiği kanalımıza katıl!",
+    "button": "Kanala Katıl",
+    "link": "https://t.me/kpssya",
+    "start": "2026-12-10",
+    "seconds": 5,
+    "everyHours": 24
+  },
+  {
+    "id": "kpssya-banner",
+    "where": "banner",
+    "title": "Kpss Pdf Ve Notlar Denemeler",
+    "text": "Ücretsiz PDF, not ve denemeler → Katıl",
+    "link": "https://t.me/kpssya",
+    "image": "kanal.png",
+    "start": "2026-12-10"
+  }
+]
