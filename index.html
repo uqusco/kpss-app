@@ -47,6 +47,23 @@ button:active{opacity:.8}
 .bar>i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);border-top:1px solid color-mix(in srgb,var(--hint) 20%,transparent);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav button{flex:1;background:none;color:var(--hint);padding:6px 0;font-size:11px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:2px}
+.buddyhead{display:flex;gap:10px;align-items:flex-start}
+.buddyav{font-size:40px;line-height:1;flex:none}
+.bubble{background:var(--bg2);border-radius:4px 16px 16px 16px;padding:10px 12px;font-size:14px;flex:1}
+.statbox{background:var(--bg2);border-radius:12px;padding:10px 4px}
+.plan{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:14px;border-bottom:1px solid color-mix(in srgb,var(--hint) 12%,transparent)}
+.plan:last-child{border-bottom:0}
+.plan input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+.plan.done .t{text-decoration:line-through;color:var(--hint)}
+.plan .sub{display:block;font-size:12px;color:var(--hint)}
+.plan button{margin-left:auto;flex:none}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:120px;position:relative}
+.week .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px;position:relative;z-index:1}
+.week .b{width:70%;border-radius:6px 6px 2px 2px;background:color-mix(in srgb,var(--accent) 35%,var(--bg2));min-height:3px}
+.week .b.hit{background:var(--accent)}
+.week .d{font-size:11px;color:var(--hint)}
+.week .goal{position:absolute;left:0;right:0;border-top:1.5px dashed var(--warn)}
+.tip{padding:6px 0;font-size:14px}
 nav button span{font-size:20px;line-height:1}
 nav button.active{color:var(--accent)}
 .tab{display:none}.tab.active{display:block}
@@ -208,6 +225,56 @@ th{color:var(--hint);font-weight:500}
     <div id="attemptList"></div>
   </div>
 </section>
+
+<!-- ============ BUDDY ============ -->
+<section class="tab" id="tab-buddy">
+  <div class="card">
+    <div class="buddyhead">
+      <div class="buddyav">🦉</div>
+      <div class="bubble" id="bdMsg">…</div>
+    </div>
+    <div class="grid2" style="margin-top:14px;text-align:center">
+      <div class="statbox"><div class="big" id="bdStreak">0</div><div class="unit">🔥 gün seri</div></div>
+      <div class="statbox"><div class="big" id="bdBest">0</div><div class="unit">🏆 en uzun seri</div></div>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:14px">
+      <b style="font-size:14px">Bugün</b><span class="muted" id="bdToday">0 / 120 dk</span>
+    </div>
+    <div class="bar" style="height:12px;margin-top:6px"><i id="bdTodayBar" style="width:0"></i></div>
+    <p class="muted" style="margin:10px 0 6px">Pomodoro dışında çalıştıysan ekle:</p>
+    <div class="row">
+      <button class="ghost small" style="flex:1" onclick="addStudy(15)">+15 dk</button>
+      <button class="ghost small" style="flex:1" onclick="addStudy(30)">+30 dk</button>
+      <button class="ghost small" style="flex:1" onclick="addStudy(60)">+1 saat</button>
+      <button class="ghost small" style="flex:1" onclick="addStudy(-15)">−15</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label style="margin:0;white-space:nowrap">Günlük hedef</label>
+      <select id="bdGoal" onchange="setGoal(this.value)">
+        <option value="60">1 saat</option><option value="90">1,5 saat</option><option value="120">2 saat</option>
+        <option value="180">3 saat</option><option value="240">4 saat</option><option value="300">5 saat</option><option value="360">6 saat</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">📋 Bugünün Planı</h2><span class="pill" id="bdPlanPct">0/0</span>
+    </div>
+    <p class="muted" id="bdPace" style="margin:6px 0 4px"></p>
+    <div id="bdPlan"></div>
+  </div>
+
+  <div class="card">
+    <h2>📅 Son 7 Gün</h2>
+    <div id="bdWeek"></div>
+  </div>
+
+  <div class="card">
+    <h2>🔎 Buddy'nin Notları</h2>
+    <div id="bdTips"></div>
+  </div>
+</section>
 </main>
 
 <nav>
@@ -215,6 +282,7 @@ th{color:var(--hint);font-weight:500}
   <button data-tab="puan"><span>🧮</span>Puan</button>
   <button data-tab="konular"><span>📚</span>Konular</button>
   <button data-tab="deneme"><span>📈</span>Denemeler</button>
+  <button data-tab="buddy"><span>🦉</span>Buddy</button>
 </nav>
 
 <script>
@@ -390,7 +458,7 @@ document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x===b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id==="tab-"+b.dataset.tab));
-  haptic(); if (b.dataset.tab==="deneme") renderAttempts();
+  haptic(); if (b.dataset.tab==="deneme") renderAttempts(); if (b.dataset.tab==="buddy") renderBuddy();
   window.scrollTo(0,0);
 });
 
@@ -455,6 +523,7 @@ function pomoDone(){
   try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
   if (pomo.focus) {
     const st = pomoStats(); st.count++; st.min += Math.round(pomo.total/60); store.set("pomo", st); renderPomoStats();
+    logStudy(Math.round(pomo.total/60));
   }
   say(pomo.focus ? "Oturum bitti! Kısa bir mola ver ☕" : "Mola bitti, hadi devam! 💪");
   pomo.left = pomo.total; pomoDraw();
@@ -593,7 +662,7 @@ function renderTopics(){
   topicPct.textContent = `%${pct}`; topicBar.style.width = pct+"%";
   topicList.querySelectorAll("input").forEach(el=>el.onchange=()=>{
     const d = store.get(key("topics"), {}); if (el.checked) d[el.dataset.k]=1; else delete d[el.dataset.k];
-    store.set(key("topics"), d); haptic(el.checked?"medium":"light"); renderTopics();
+    store.set(key("topics"), d); haptic(el.checked?"medium":"light"); renderTopics(); renderBuddy();
   });
   topicList.querySelectorAll("details").forEach(el=>el.ontoggle=()=>store.set(key("open_"+el.dataset.si), el.open));
 }
@@ -633,6 +702,116 @@ function delAttempt(i){
   tg?.showConfirm ? tg.showConfirm("Bu deneme silinsin mi?", ok=>ok&&go()) : (confirm("Bu deneme silinsin mi?") && go());
 }
 
+/* ---------- Buddy (kişisel koç) ---------- */
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const daysAgo = (n) => { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() - n); return d; };
+const getGoal = () => +store.get("goal", 120);
+const STREAK_MIN = () => Math.min(30, getGoal());   // seri için günde en az bu kadar dakika
+function getLog(){ return store.get("log", {}); }
+function logStudy(min){
+  const log = getLog(), k = dayKey();
+  log[k] = Math.max(0, (log[k] || 0) + min);
+  const keys = Object.keys(log).sort(); while (keys.length > 120) delete log[keys.shift()];   // son 120 gün
+  store.set("log", log); renderBuddy();
+}
+function addStudy(min){ logStudy(min); haptic(min > 0 ? "medium" : "light"); }
+function setGoal(v){ store.set("goal", +v); haptic(); renderBuddy(); }
+function streaks(){
+  const log = getLog(), need = STREAK_MIN();
+  let cur = 0, i = (log[dayKey()] || 0) >= need ? 0 : 1;   // bugün henüz tamamlanmadıysa seri dünden sayılır
+  while ((log[dayKey(daysAgo(i))] || 0) >= need) { cur++; i++; }
+  let best = 0, run = 0, prev = null;
+  for (const k of Object.keys(log).sort()) {
+    if (log[k] < need) { run = 0; prev = k; continue; }
+    const p = new Date(k + "T12:00"); p.setDate(p.getDate() - 1);
+    run = prev === dayKey(p) && run > 0 ? run + 1 : 1; prev = k; best = Math.max(best, run);
+  }
+  return { cur, best: Math.max(best, cur) };
+}
+const topicWeight = (s, q) => q ? q.split("-").reduce((a, x) => a + +x, 0) / q.split("-").length : s.q / s.topics.length;
+function buildPlan(){
+  const subjects = M().subjects, done = store.get(key("topics"), {});
+  const queues = subjects.map((s, si) => ({ s, si, items: s.topics.map(([t, q], ti) => ({ t, q, si, ti, w: topicWeight(s, q) })).filter(x => !done[x.si + "_" + x.ti]) }))
+    .filter(x => x.items.length).sort((a, b) => b.s.q - a.s.q);
+  const remaining = queues.reduce((a, x) => a + x.items.length, 0);
+  const daysLeft = Math.max(1, Math.ceil((new Date(currentExam().date) - new Date()) / 864e5));
+  const review = Math.min(30, Math.floor(daysLeft * 0.2));          // son günler tekrar ve deneme için
+  const studyDays = Math.max(1, daysLeft - review);
+  const perDay = remaining ? Math.ceil(remaining / studyDays) : 0;
+  const n = Math.min(4, Math.max(remaining ? 1 : 0, perDay));
+  // derslere sırayla dağıt (bugün hep aynı plan çıksın diye sıra sabit)
+  const offset = Math.floor(Date.now() / 864e5) % Math.max(1, queues.length), picks = [];
+  for (let r = 0; picks.length < n && r < 50; r++)
+    for (let j = 0; j < queues.length && picks.length < n; j++) {
+      const qd = queues[(j + offset) % queues.length]; if (qd.items[r]) picks.push(qd.items[r]);
+    }
+  const tasks = picks.map(p => ({ id: `t${p.si}_${p.ti}`, title: p.t, sub: `${subjects[p.si].name} · konu çalış + 20 soru`, topic: `${p.si}_${p.ti}` }));
+  tasks.push(mode === "kpss" ? { id: "para", title: "20 paragraf sorusu", sub: "Türkçe · her gün" } : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" });
+  if (new Date().getDay() === 0) tasks.push({ id: "deneme", title: "1 deneme çöz ve kaydet", sub: "Pazar · haftalık deneme" });
+  else tasks.push({ id: "tekrar", title: "Dünün yanlışlarını tekrar et", sub: "15 dk · kısa tekrar" });
+  return { tasks, remaining, daysLeft, perDay, review };
+}
+function planDone(){ const p = store.get(key("planDone"), {}); return p.day === dayKey() ? p : { day: dayKey(), ids: [] }; }
+function togglePlan(id, on){
+  const p = planDone(); p.ids = p.ids.filter(x => x !== id); if (on) p.ids.push(id);
+  store.set(key("planDone"), p); haptic(on ? "medium" : "light"); renderBuddy();
+}
+function finishTopic(k){
+  const d = store.get(key("topics"), {}); d[k] = 1; store.set(key("topics"), d);
+  try { tg?.HapticFeedback?.notificationOccurred("success"); } catch(e){}
+  renderTopics(); renderBuddy();
+}
+function goPomodoro(){ document.querySelector('nav button[data-tab="sayac"]').click(); setTimeout(() => pomoBtn.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }
+function renderBuddy(){
+  const goal = getGoal(), log = getLog(), today = log[dayKey()] || 0, { cur, best } = streaks();
+  const plan = buildPlan(), pd = planDone(), doneCount = plan.tasks.filter(t => pd.ids.includes(t.id)).length;
+  bdGoal.value = String(goal);
+  bdStreak.textContent = cur; bdBest.textContent = best;
+  bdToday.textContent = `${today} / ${goal} dk`;
+  bdTodayBar.style.width = Math.min(100, today / goal * 100) + "%";
+  // Buddy'nin mesajı
+  const name = tg?.initDataUnsafe?.user?.first_name || "";
+  let msg;
+  if (today === 0) msg = `${name ? name + ", b" : "B"}ugün henüz başlamadık. ${cur ? `${cur} günlük serin var, bozmayalım! ` : ""}25 dakikalık bir odakla başlayalım mı? <br><button class="small" style="margin-top:8px" onclick="goPomodoro()">▶ Pomodoro'ya git</button>`;
+  else if (today < goal) msg = `Güzel gidiyorsun! 💪 Hedefe <b>${goal - today} dk</b> kaldı. ${today < STREAK_MIN() ? `Seri için en az ${STREAK_MIN()} dk lazım.` : "Bugünün serisi kazanıldı ✅"}`;
+  else msg = `Bugünkü hedef tamam! 🎉 ${cur >= 3 ? `${cur} gündür üst üste çalışıyorsun, harikasın.` : "Böyle devam!"}`;
+  if (doneCount === plan.tasks.length && plan.tasks.length) msg += "<br>Planın da bitti, dinlenmeyi hak ettin 🌙";
+  bdMsg.innerHTML = msg;
+  // plan
+  bdPlanPct.textContent = `${doneCount}/${plan.tasks.length}`;
+  bdPace.textContent = plan.remaining
+    ? `${plan.remaining} konu kaldı · sınava ${plan.daysLeft} gün · konuları bitirmek için günde ~${plan.perDay} konu (son ${plan.review} gün tekrar ve denemeye ayrıldı)`
+    : "Tüm konuları bitirdin! 🎉 Artık tekrar ve deneme zamanı.";
+  bdPlan.innerHTML = plan.tasks.map(t => {
+    const on = pd.ids.includes(t.id);
+    return `<div class="plan ${on ? "done" : ""}"><input type="checkbox" ${on ? "checked" : ""} onchange="togglePlan('${t.id}', this.checked)">
+      <span class="t">${esc(t.title)}<span class="sub">${esc(t.sub)}</span></span>
+      ${t.topic ? `<button class="small ghost" onclick="finishTopic('${t.topic}')">Konu bitti ✓</button>` : ""}</div>`;
+  }).join("");
+  // son 7 gün
+  const days = [...Array(7)].map((_, i) => daysAgo(6 - i)), vals7 = days.map(d => log[dayKey(d)] || 0);
+  const max = Math.max(goal, ...vals7), names = ["Paz","Pzt","Sal","Çar","Per","Cum","Cmt"];
+  const BH = 90;   // çubuk alanı yüksekliği (px)
+  bdWeek.innerHTML = `<div class="week" style="height:${BH + 14}px"><div class="goal" style="bottom:${goal / max * BH}px"></div>` + days.map((d, i) =>
+    `<div class="col"><span class="d">${vals7[i] || ""}</span><div class="b ${vals7[i] >= goal ? "hit" : ""}" style="height:${Math.round(vals7[i] / max * BH)}px"></div></div>`).join("") + `</div>
+    <div class="week" style="height:auto;margin-top:4px">${days.map((d, i) => `<span class="d" style="text-align:center">${i === 6 ? "Bugün" : names[d.getDay()]}</span>`).join("")}</div>
+    <p class="muted" style="margin:8px 0 0">Bu hafta toplam <b>${Math.floor(vals7.reduce((a, b) => a + b, 0) / 60)} sa ${vals7.reduce((a, b) => a + b, 0) % 60} dk</b> · turuncu çizgi günlük hedefin</p>`;
+  // notlar
+  const tips = [], subjects = M().subjects, td = store.get(key("topics"), {});
+  const prog = subjects.map((s, si) => ({ s, p: s.topics.filter((_, ti) => td[si + "_" + ti]).length / s.topics.length }));
+  const weak = prog.filter(x => x.p < 1).sort((a, b) => a.p - b.p || b.s.q - a.s.q)[0];
+  if (weak) tips.push(`📉 En geride kalan ders: <b>${weak.s.name}</b> (%${Math.round(weak.p * 100)} bitti, sınavda ${weak.s.q} soru).`);
+  const atts = store.get("attempts", []).filter(a => (a.m || "kpss") === mode);
+  if (atts.length >= 2) {
+    const d = atts.at(-1).sc - atts.at(-2).sc;
+    tips.push(d >= 0 ? `📈 Son denemede puanın <b>${fmt(d, 2)}</b> arttı, tebrikler!` : `📉 Son denemede puanın <b>${fmt(-d, 2)}</b> düştü. Yanlışlarını incele, moral bozmak yok.`);
+  } else tips.push("📝 Henüz yeterli deneme yok. Haftada en az 1 deneme çözüp kaydedersen gelişimini takip ederim.");
+  const avg = Math.round(vals7.reduce((a, b) => a + b, 0) / 7);
+  if (avg) tips.push(`⏱️ Son 7 günde günlük ortalaman <b>${avg} dk</b>${avg < goal ? `, hedefin ${goal} dk. Biraz daha artırabiliriz.` : ", hedefinin üstünde 👏"}`);
+  if (plan.perDay > 4) tips.push(`⚠️ Bu tempoyla konular yetişmeyebilir. Günde ${plan.perDay} konu gerekiyor, çalışma süreni artırmayı düşün.`);
+  bdTips.innerHTML = tips.map(t => `<div class="tip">${t}</div>`).join("");
+}
+
 /* ---------- Mod çizimi & başlat ---------- */
 function renderMode(){
   mode = MODES[store.get("mode", mode)] ? store.get("mode", mode) : "kpss";
@@ -647,7 +826,7 @@ function renderMode(){
   vals = store.get(key("vals"), {});
   obpBox.style.display = mode === "yks" ? "block" : "none";
   scoreNote.textContent = M().note;
-  tick(); renderScoreInputs(); renderDistSeg(); renderTopics(); renderAttempts();
+  tick(); renderScoreInputs(); renderDistSeg(); renderTopics(); renderAttempts(); renderBuddy();
 }
 function initAll(){
   diploma.value = store.get("diploma", ""); obpHalf.checked = store.get("obpHalf", false);
@@ -704,7 +883,7 @@ fetch("ads.json?v=" + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : 
 }).catch(() => {});
 document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => renderBannerAd(ADS)));
 
-store.syncFromCloud(["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo"], initAll);
+store.syncFromCloud(["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","goal","planDone","planDone_yks"], initAll);
 </script>
 </body>
 </html>
