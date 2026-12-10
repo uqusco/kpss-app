@@ -56,7 +56,19 @@ nav button{flex:1;background:none;color:var(--hint);padding:6px 0;font-size:11px
 .plan input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
 .plan.done .t{text-decoration:line-through;color:var(--hint)}
 .plan .sub{display:block;font-size:12px;color:var(--hint)}
-.plan button{margin-left:auto;flex:none}
+.plan .t{flex:1;min-width:0}
+.plan .pbtns{display:flex;gap:4px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:48%}
+.plan .pbtns button{padding:5px 8px;font-size:12px}
+.plan .pdot{width:20px;text-align:center;flex:none;color:var(--hint)}
+.plan.moved .t{color:var(--hint)}
+.daystrip{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;flex:1}
+.daystrip button{background:var(--bg2);color:var(--text);padding:6px 0;border-radius:10px;display:flex;flex-direction:column;align-items:center;gap:1px;font-weight:500;font-size:11px}
+.daystrip button small{font-size:10px;color:var(--hint)}
+.daystrip button b{font-size:12px;min-height:16px}
+.daystrip button.today span{color:var(--accent);font-weight:700}
+.daystrip button.on{background:var(--accent);color:var(--accent-text)}
+.daystrip button.on span,.daystrip button.on small{color:var(--accent-text)}
+.wkbtn{padding:0 6px}
 .week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:120px;position:relative}
 .week .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px;position:relative;z-index:1}
 .week .b{width:70%;border-radius:6px 6px 2px 2px;background:color-mix(in srgb,var(--accent) 35%,var(--bg2));min-height:3px}
@@ -268,10 +280,21 @@ th{color:var(--hint);font-weight:500}
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <h2 style="margin:0">📋 Bugünün Planı</h2><span class="pill" id="bdPlanPct">0/0</span>
+      <h2 style="margin:0">📋 Haftalık Plan</h2><span class="pill" id="bdPlanPct">0/0</span>
     </div>
-    <p class="muted" id="bdPace" style="margin:6px 0 4px"></p>
+    <p class="muted" id="bdPace" style="margin:6px 0 10px"></p>
+    <div class="row" style="gap:4px;align-items:stretch">
+      <button class="small ghost wkbtn" onclick="shiftWeek(-1)" aria-label="Önceki hafta">‹</button>
+      <div id="bdDays" class="daystrip"></div>
+      <button class="small ghost wkbtn" onclick="shiftWeek(1)" aria-label="Sonraki hafta">›</button>
+    </div>
+    <div class="row" style="justify-content:space-between;margin:12px 0 2px"><b id="bdDayTitle" style="font-size:14px"></b><span class="muted" id="bdDayInfo"></span></div>
     <div id="bdPlan"></div>
+    <div class="row" id="bdAddRow" style="margin-top:10px">
+      <input id="bdNew" placeholder="Kendi görevini ekle…" maxlength="60" onkeydown="if(event.key==='Enter')addTask()">
+      <button class="small" onclick="addTask()">Ekle</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0;font-size:12px">✅ hepsi bitti · ◐ yarım · ✕ yapılmadı · +2 o güne eklediğin görev</p>
   </div>
 
   <div class="card">
@@ -471,7 +494,7 @@ const fmt = (v, d=3) => v.toFixed(d).replace(".", ",");
 
 /* ---------- Depolama: localStorage + Telegram CloudStorage (cihazlar arası) ---------- */
 // Sadece bu anahtarlar Telegram bulutuna yazılır ve cihazlar arası eşitlenir; diğerleri (girilen netler vb.) cihazda kalır
-const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","log_yks","goal","goal_yks","planDone","planDone_yks"];
+const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","log_yks","goal","goal_yks","planDone","planDone_yks","plans","plans_yks"];
 const store = {
   get(k, def){ try { const v = localStorage.getItem("kpss_"+k); return v ? JSON.parse(v) : def; } catch(e){ return def; } },
   // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar; uzun değerler parçalara bölünür
@@ -845,10 +868,17 @@ function streaks(){
   }
   return { cur, best: Math.max(best, cur) };
 }
-const topicWeight = (s, q) => q ? q.split("-").reduce((a, x) => a + +x, 0) / q.split("-").length : s.q / s.topics.length;
-function buildPlan(){
+/* ===== Haftalık plan =====
+   plans (KPSS: "plans", YKS: "plans_yks") = { "YYYY-AA-GG": { gen, tasks:[{id,title,sub,topic?,custom?,moved?}], done:[id] } }
+   - Bugünün planı ilk açılışta oluşturulur ve gün boyunca sabit kalır (gen:true)
+   - Gelecek günlerin konuları tahmini hesaplanır; o güne eklenen kendi görevlerin/taşınanlar kaydedilir (gen:false)
+   - Geçmiş günler kayıttan okunur */
+const DOW = ["Pazar","Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi"];
+const dateOf = (dk) => new Date(dk + "T12:00");
+const dayDiff = (dk) => Math.round((dateOf(dk) - daysAgo(0)) / 864e5);   // bugünden kaç gün sonra (geçmiş: negatif)
+function planMeta(){
   const subjects = M().subjects, done = store.get(key("topics"), {});
-  const queues = subjects.map((s, si) => ({ s, si, items: s.topics.map(([t, q], ti) => ({ t, q, si, ti, w: topicWeight(s, q) })).filter(x => !done[x.si + "_" + x.ti]) }))
+  const queues = subjects.map((s, si) => ({ s, si, items: s.topics.map(([t], ti) => ({ t, si, ti })).filter(x => !done[x.si + "_" + x.ti]) }))
     .filter(x => x.items.length).sort((a, b) => b.s.q - a.s.q);
   const remaining = queues.reduce((a, x) => a + x.items.length, 0);
   const daysLeft = Math.max(1, Math.ceil((new Date(currentExam().date) - new Date()) / 864e5));
@@ -856,26 +886,127 @@ function buildPlan(){
   const studyDays = Math.max(1, daysLeft - review);
   const perDay = remaining ? Math.ceil(remaining / studyDays) : 0;
   const n = Math.min(4, Math.max(remaining ? 1 : 0, perDay));
-  // derslere sırayla dağıt (bugün hep aynı plan çıksın diye sıra sabit)
-  const offset = localDayNum() % Math.max(1, queues.length), picks = [];
-  for (let r = 0; picks.length < n && r < 50; r++)
-    for (let j = 0; j < queues.length && picks.length < n; j++) {
-      const qd = queues[(j + offset) % queues.length]; if (qd.items[r]) picks.push(qd.items[r]);
+  return { queues, remaining, daysLeft, review, perDay, n };
+}
+// k gün sonrası (0 = bugün) için konu seçimi: derslere sırayla dağıtılır, önceki günlerin konuları alınmış sayılır
+function autoTopics(k, meta, exclude = []){
+  const subjects = M().subjects, taken = new Set(exclude), tp = getPlans()[dayKey()];
+  let start = 0;
+  if (k > 0 && tp?.gen) { tp.tasks.forEach(t => t.topic && taken.add(t.topic)); start = 1; }
+  let picks = [];
+  for (let day = start; day <= k; day++) {
+    const qs = meta.queues.map(q => ({ ...q, items: q.items.filter(x => !taken.has(x.si + "_" + x.ti)) })).filter(q => q.items.length);
+    const off = (localDayNum() + day) % Math.max(1, qs.length);
+    picks = [];
+    for (let r = 0; picks.length < meta.n && r < 50; r++)
+      for (let j = 0; j < qs.length && picks.length < meta.n; j++) { const it = qs[(j + off) % qs.length].items[r]; if (it) picks.push(it); }
+    picks.forEach(p => taken.add(p.si + "_" + p.ti));
+  }
+  return picks.map(p => ({ id: `t${p.si}_${p.ti}`, title: p.t, sub: `${subjects[p.si].name} · konu çalış + 20 soru`, topic: `${p.si}_${p.ti}` }));
+}
+function fixedTasks(d){
+  const t = [mode === "kpss" ? { id: "para", title: "20 paragraf sorusu", sub: "Türkçe · her gün" } : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" }];
+  t.push(d.getDay() === 0 ? { id: "deneme", title: "1 deneme çöz ve kaydet", sub: "Pazar · haftalık deneme" }
+                          : { id: "tekrar", title: "Dünün yanlışlarını tekrar et", sub: "15 dk · kısa tekrar" });
+  return t;
+}
+function getPlans(){ return store.get(key("plans"), {}); }
+function savePlans(p){
+  const cut = dayKey(daysAgo(35)); for (const k of Object.keys(p)) if (k < cut) delete p[k];   // son 5 hafta tutulur
+  store.set(key("plans"), p);
+}
+function todayPlan(){
+  const plans = getPlans(), k = dayKey(); let p = plans[k];
+  if (!p || !p.gen) {
+    const old = store.get(key("planDone"), {});   // eski sürümün bugünkü işaretleri
+    const extra = p?.tasks || [];                  // bu güne önceden eklenen/taşınan görevler
+    p = { gen: true, tasks: [...autoTopics(0, planMeta(), extra.map(t => t.topic).filter(Boolean)), ...fixedTasks(new Date()), ...extra],
+          done: p?.done?.length ? p.done : (old.day === k ? old.ids || [] : []) };
+    plans[k] = p; savePlans(plans);
+  }
+  return p;
+}
+function planFor(dk, meta){
+  const t = dayKey();
+  if (dk === t) return { ...todayPlan(), kind: "today" };
+  const p = getPlans()[dk];
+  if (dk < t) return p ? { ...p, kind: "past" } : { kind: "past", none: true, tasks: [], done: [] };
+  const prev = [...autoTopics(dayDiff(dk), meta, (p?.tasks || []).map(t => t.topic).filter(Boolean)), ...fixedTasks(dateOf(dk))].map(x => ({ ...x, preview: true }));
+  return { kind: "future", tasks: [...prev, ...(p?.tasks || [])], done: [] };
+}
+function editPlan(dk, fn){
+  if (dk === dayKey()) todayPlan();
+  const plans = getPlans(); plans[dk] = plans[dk] || { gen: false, tasks: [], done: [] };
+  fn(plans[dk]); savePlans(plans); renderBuddy();
+}
+function activeTasks(p){ return p.tasks.filter(t => !t.moved); }
+function dayStatus(dk){
+  const t = dayKey();
+  if (dk > t) { const c = (getPlans()[dk]?.tasks || []).length; return c ? `+${c}` : "·"; }
+  const p = dk === t ? todayPlan() : getPlans()[dk];
+  if (!p) return "–";
+  const a = activeTasks(p), d = a.filter(x => p.done.includes(x.id)).length;
+  if (!a.length) return "–";
+  return d === a.length ? "✅" : d ? "◐" : dk === t ? "○" : "✕";
+}
+let selDay = null, weekOff = 0;
+const findTask = (dk, id) => (dk === dayKey() ? todayPlan() : getPlans()[dk])?.tasks.find(t => t.id === id);
+function togglePlan(dk, id, on){ haptic(on ? "medium" : "light"); editPlan(dk, p => { p.done = p.done.filter(x => x !== id); if (on) p.done.push(id); }); }
+function finishTopic(dk, id){
+  const t = findTask(dk, id); if (!t?.topic) return;
+  const d = store.get(key("topics"), {}); d[t.topic] = 1; store.set(key("topics"), d);
+  hapticOk(); renderTopics(); togglePlan(dk, id, true);
+}
+function moveTask(dk, id){
+  const t = findTask(dk, id); if (!t || id === "para" || id === "tekrar") return;   // her gün olan görevler taşınmaz
+  const to = dk === dayKey() ? dayKey(daysAgo(-1)) : dayKey();   // bugünden yarına, geçmişten bugüne
+  editPlan(dk, p => { const x = p.tasks.find(y => y.id === id); if (x) x.moved = to; });
+  editPlan(to, p => p.tasks.push({ id: "m" + Date.now(), title: t.title, sub: `↪ ${DOW[dateOf(dk).getDay()]} gününden taşındı`, topic: t.topic }));
+  haptic("medium");
+}
+function addTask(){
+  const title = bdNew.value.trim(); if (!title) return;
+  const dk = selDay || dayKey(); if (dk < dayKey()) return;
+  editPlan(dk, p => p.tasks.push({ id: "c" + Date.now(), title: title.slice(0, 60), sub: "Kendi görevin", custom: true }));
+  bdNew.value = ""; hapticOk();
+}
+function delTask(dk, id){ editPlan(dk, p => { p.tasks = p.tasks.filter(t => t.id !== id); p.done = p.done.filter(x => x !== id); }); haptic(); }
+function pickDay(dk){ selDay = dk; haptic(); renderBuddy(); }
+function shiftWeek(n){
+  weekOff = Math.max(-4, Math.min(4, weekOff + n));
+  const todayIdx = (new Date().getDay() + 6) % 7;
+  selDay = dayKey(daysAgo(todayIdx - (weekOff ? 0 : todayIdx) - 7 * weekOff));
+  haptic(); renderBuddy();
+}
+function renderPlan(meta){
+  const t = dayKey(), todayIdx = (new Date().getDay() + 6) % 7, short = ["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"];
+  if (!selDay) selDay = t;
+  const week = [...Array(7)].map((_, i) => dayKey(daysAgo(todayIdx - i - 7 * weekOff)));
+  bdDays.innerHTML = week.map((dk, i) => `<button class="${dk === selDay ? "on" : ""} ${dk === t ? "today" : ""}" onclick="pickDay('${dk}')">
+      <span>${dk === t ? "Bugün" : short[i]}</span><small>${dateOf(dk).getDate()}</small><b>${dayStatus(dk)}</b></button>`).join("");
+  const p = planFor(selDay, meta), kind = p.kind, a = activeTasks(p), d = a.filter(x => p.done.includes(x.id)).length;
+  const dt = dateOf(selDay);
+  bdDayTitle.textContent = `${kind === "today" ? "Bugün · " : ""}${DOW[dt.getDay()]} ${dt.getDate()} ${dt.toLocaleDateString("tr-TR", { month: "long" })}`;
+  bdDayInfo.textContent = kind === "future" ? "tahmini plan" : p.none ? "" : `${d}/${a.length} tamamlandı`;
+  bdPlanPct.textContent = `${d}/${a.length}`;
+  if (p.none) bdPlan.innerHTML = `<p class="muted" style="margin:8px 0">Bu gün için kayıtlı plan yok.</p>`;
+  else bdPlan.innerHTML = p.tasks.map(x => {
+    const on = p.done.includes(x.id), mine = x.custom || x.id.startsWith("m");
+    const box = x.preview || x.moved || kind === "future" ? `<span class="pdot">${x.moved ? "↪" : "•"}</span>`
+      : `<input type="checkbox" ${on ? "checked" : ""} onchange="togglePlan('${selDay}','${x.id}',this.checked)">`;
+    const btns = [];
+    if (!x.moved && !x.preview && kind !== "future") {
+      if (x.topic && !on && kind === "today") btns.push(`<button class="small ghost" onclick="finishTopic('${selDay}','${x.id}')">Konu bitti</button>`);
+      if (!on && x.id !== "para" && x.id !== "tekrar") btns.push(`<button class="small ghost" onclick="moveTask('${selDay}','${x.id}')">${kind === "today" ? "Yarına ↪" : "Bugüne ↪"}</button>`);
     }
-  const tasks = picks.map(p => ({ id: `t${p.si}_${p.ti}`, title: p.t, sub: `${subjects[p.si].name} · konu çalış + 20 soru`, topic: `${p.si}_${p.ti}` }));
-  tasks.push(mode === "kpss" ? { id: "para", title: "20 paragraf sorusu", sub: "Türkçe · her gün" } : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" });
-  if (new Date().getDay() === 0) tasks.push({ id: "deneme", title: "1 deneme çöz ve kaydet", sub: "Pazar · haftalık deneme" });
-  else tasks.push({ id: "tekrar", title: "Dünün yanlışlarını tekrar et", sub: "15 dk · kısa tekrar" });
-  return { tasks, remaining, daysLeft, perDay, review };
-}
-function planDone(){ const p = store.get(key("planDone"), {}); return p.day === dayKey() ? p : { day: dayKey(), ids: [] }; }
-function togglePlan(id, on){
-  const p = planDone(); p.ids = p.ids.filter(x => x !== id); if (on) p.ids.push(id);
-  store.set(key("planDone"), p); haptic(on ? "medium" : "light"); renderBuddy();
-}
-function finishTopic(k){
-  const d = store.get(key("topics"), {}); d[k] = 1; store.set(key("topics"), d);
-  hapticOk(); renderTopics(); renderBuddy();
+    if (mine && kind !== "past" && !x.moved) btns.push(`<button class="small ghost" onclick="delTask('${selDay}','${x.id}')" aria-label="Sil">✕</button>`);
+    const sub = x.moved ? `${x.moved === t ? "bugüne" : x.moved > t ? "yarına" : "ileri"} taşındı` : x.sub + (x.preview ? " · tahmini" : "");
+    return `<div class="plan ${on ? "done" : ""} ${x.moved ? "moved" : ""}">${box}
+      <span class="t">${esc(x.title)}<span class="sub">${esc(sub)}</span></span><span class="pbtns">${btns.join("")}</span></div>`;
+  }).join("");
+  bdAddRow.style.display = selDay < t ? "none" : "flex";
+  bdNew.placeholder = selDay === t ? "Bugüne kendi görevini ekle…" : `${DOW[dt.getDay()]} için görev ekle…`;
+  return todayPlan();
 }
 function resetCoach(what){
   const M_ = mode.toUpperCase();   // sadece seçili sınav (KPSS ya da YKS) sıfırlanır
@@ -885,10 +1016,18 @@ function resetCoach(what){
     all:    `${M_} için tüm çalışma geçmişin, serin, günlük hedefin ve konu işaretlerin silinsin mi? Denemelerin kalır. Bu geri alınamaz.`,
   }[what];
   const go = () => {
-    store.set(key("planDone"), { day: dayKey(), ids: [] });
-    if (what === "topics") store.set(key("topics"), {});
-    else if (what === "today") { const log = getLog(); delete log[dayKey()]; store.set(key("log"), log); }
-    else { store.set(key("log"), {}); store.set(key("goal"), 120); store.set(key("topics"), {}); }
+    store.set(key("planDone"), {});
+    const plans = getPlans(), tp = plans[dayKey()];
+    if (what === "topics") {
+      store.set(key("topics"), {});
+      // bugünün planını yeni konulara göre yeniden kur (kendi görevlerin kalır)
+      if (tp) { plans[dayKey()] = { gen: false, tasks: tp.tasks.filter(t => (t.custom || t.id.startsWith("m")) && !t.moved), done: [] }; savePlans(plans); }
+    }
+    else if (what === "today") {
+      const log = getLog(); delete log[dayKey()]; store.set(key("log"), log);
+      if (tp) { tp.done = []; tp.tasks.forEach(t => delete t.moved); savePlans(plans); }
+    }
+    else { store.set(key("log"), {}); store.set(key("goal"), 120); store.set(key("topics"), {}); store.set(key("plans"), {}); }
     if (what !== "topics") { store.set("pomo", { day: dayKey(), count: 0, min: 0 }); renderPomoStats(); }
     hapticOk(); renderTopics(); renderBuddy();
   };
@@ -897,7 +1036,8 @@ function resetCoach(what){
 function goPomodoro(){ document.querySelector('nav button[data-tab="sayac"]').click(); setTimeout(() => pomoBtn.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }
 function renderBuddy(){
   const goal = getGoal(), log = getLog(), today = log[dayKey()] || 0, { cur, best } = streaks();
-  const plan = buildPlan(), pd = planDone(), doneCount = plan.tasks.filter(t => pd.ids.includes(t.id)).length;
+  const meta = planMeta(), tp = renderPlan(meta), ta = activeTasks(tp), doneCount = ta.filter(t => tp.done.includes(t.id)).length;
+  const plan = { tasks: ta, perDay: meta.perDay };
   bdGoal.value = String(goal);
   rsTopicsBtn.textContent = `${mode.toUpperCase()} konu işaretlerini sıfırla`;
   rsMode.textContent = mode.toUpperCase();
@@ -914,16 +1054,9 @@ function renderBuddy(){
   if (doneCount === plan.tasks.length && plan.tasks.length) msg += "<br>Planın da bitti, dinlenmeyi hak ettin 🌙";
   bdMsg.innerHTML = msg;
   // plan
-  bdPlanPct.textContent = `${doneCount}/${plan.tasks.length}`;
-  bdPace.textContent = plan.remaining
-    ? `${plan.remaining} konu kaldı · sınava ${plan.daysLeft} gün · konuları bitirmek için günde ~${plan.perDay} konu (son ${plan.review} gün tekrar ve denemeye ayrıldı)`
+  bdPace.textContent = meta.remaining
+    ? `${meta.remaining} konu kaldı · sınava ${meta.daysLeft} gün · günde ~${meta.perDay} konu (son ${meta.review} gün tekrar ve denemeye ayrıldı)`
     : "Tüm konuları bitirdin! 🎉 Artık tekrar ve deneme zamanı.";
-  bdPlan.innerHTML = plan.tasks.map(t => {
-    const on = pd.ids.includes(t.id);
-    return `<div class="plan ${on ? "done" : ""}"><input type="checkbox" ${on ? "checked" : ""} onchange="togglePlan('${t.id}', this.checked)">
-      <span class="t">${esc(t.title)}<span class="sub">${esc(t.sub)}</span></span>
-      ${t.topic ? `<button class="small ghost" onclick="finishTopic('${t.topic}')">Konu bitti ✓</button>` : ""}</div>`;
-  }).join("");
   // bu hafta: Pazartesi → Pazar, bugünün sütununda "Bugün" yazar, gelecek günler boş kalır
   const vals7 = [...Array(7)].map((_, i) => log[dayKey(daysAgo(6 - i))] || 0);   // son 7 gün (ortalama için)
   const todayIdx = (new Date().getDay() + 6) % 7;                                  // Pzt=0 … Paz=6
@@ -953,6 +1086,11 @@ function renderBuddy(){
   } else tips.push("📝 Henüz yeterli deneme yok. Haftada en az 1 deneme çözüp kaydedersen gelişimini takip ederim.");
   const avg = Math.round(vals7.reduce((a, b) => a + b, 0) / 7);
   if (avg) tips.push(`⏱️ Son 7 günde günlük ortalaman <b>${avg} dk</b>${avg < goal ? `, hedefin ${goal} dk. Biraz daha artırabiliriz.` : ", hedefinin üstünde 👏"}`);
+  {  // bu haftanın plan özeti (Pazartesi'den bugüne)
+    const ti = (new Date().getDay() + 6) % 7, plans = getPlans(); let all = 0, ok = 0;
+    for (let i = 0; i <= ti; i++) { const p = plans[dayKey(daysAgo(ti - i))]; if (!p) continue; const a = activeTasks(p); all += a.length; ok += a.filter(x => p.done.includes(x.id)).length; }
+    if (all) tips.push(`📋 Bu hafta plan görevlerinden <b>${ok}/${all}</b> tanesini tamamladın (%${Math.round(ok / all * 100)}).`);
+  }
   if (plan.perDay > 4) tips.push(`⚠️ Bu tempoyla konular yetişmeyebilir. Günde ${plan.perDay} konu gerekiyor, çalışma süreni artırmayı düşün.`);
   bdTips.innerHTML = tips.map(t => `<div class="tip">${t}</div>`).join("");
 }
