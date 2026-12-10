@@ -328,7 +328,7 @@ th{color:var(--hint);font-weight:500}
       <b>Bugünü sıfırla:</b> bugünkü çalışma süresi ve plan işaretleri.<br>
       <b>Konu işaretleri:</b> bitirdiğin konular.<br>
       <b>Tümünü sıfırla:</b> çalışma geçmişi, seri, hedef ve konu işaretleri.<br>
-      Denemelerin hiçbirinde silinmez.</p>
+      Bunların hiçbiri denemelerini silmez. Sayaç'taki Pomodoro sayısı iki sınav için ortaktır, ona da dokunulmaz.</p>
   </div>
 </section>
 </main>
@@ -505,44 +505,88 @@ const fmt = (v, d=3) => v.toFixed(d).replace(".", ",");
 
 /* ---------- Depolama: localStorage + Telegram CloudStorage (cihazlar arası) ---------- */
 // Sadece bu anahtarlar Telegram bulutuna yazılır ve cihazlar arası eşitlenir; diğerleri (girilen netler vb.) cihazda kalır
-const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","log_yks","goal","goal_yks","planDone","planDone_yks","plans","plans_yks"];
+const SYNC_KEYS = ["mode","exam","exam_yks","ptype","ptype_yks","topics","topics_yks","attempts","pomo","log","log_yks","goal","goal_yks","planDone","planDone_yks","plans","plans_yks","best","best_yks"];
+/* Eşitleme kuralları:
+   - Açılışta buluttan okuma bitene kadar buluta HİÇBİR ŞEY yazılmaz (yoksa yeni cihaz eski kayıtların üstüne yazar).
+   - Buluta yazımı onaylanmamış anahtarlar "bekleyen" olarak cihazda işaretlenir. Bir sonraki açılışta bunlarda
+     yerel kayıt daha yeni kabul edilir ve tekrar gönderilir; diğerlerinde bulut kazanır.
+   - Arka arkaya değişiklikler (ör. plan işaretleme) 700 ms bekleyip tek seferde gönderilir. */
 const store = {
+  CHUNK: 4000,          // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar
+  ready: false,         // buluttan ilk okuma bitti mi
+  early: new Set(),     // eşitleme bitmeden yerelde değişen anahtarlar
+  timers: {},
   get(k, def){ try { const v = localStorage.getItem("kpss_"+k); return v ? JSON.parse(v) : def; } catch(e){ return def; } },
-  // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar; uzun değerler parçalara bölünür
-  CHUNK: 4000,
+  pending(){ try { return JSON.parse(localStorage.getItem("kpss__pending") || "[]"); } catch(e){ return []; } },
+  setPending(k, on){
+    const p = new Set(this.pending()); on ? p.add(k) : p.delete(k);
+    try { localStorage.setItem("kpss__pending", JSON.stringify([...p])); } catch(e){}
+  },
   set(k, v){
     const s = JSON.stringify(v);
     try { localStorage.setItem("kpss_"+k, s); } catch(e){}
     if (!SYNC_KEYS.includes(k) || !can("6.9")) return;
+    if (!this.ready) { this.early.add(k); return; }   // eşitleme bitince karar verilecek
+    this.setPending(k, true);
+    clearTimeout(this.timers[k]);
+    this.timers[k] = setTimeout(() => this.push(k), 700);
+  },
+  // emoji gibi iki parçalı karakterleri ortadan bölmeden parçala
+  split(s){
+    const out = []; let i = 0;
+    while (i < s.length) {
+      let j = Math.min(s.length, i + this.CHUNK);
+      if (j < s.length) { const c = s.charCodeAt(j - 1); if (c >= 0xD800 && c <= 0xDBFF) j--; }
+      out.push(s.slice(i, j)); i = j;
+    }
+    return out;
+  },
+  push(k){
+    const s = localStorage.getItem("kpss_"+k); if (s == null) return;
+    const ok = (err, res) => { if (!err && res !== false && localStorage.getItem("kpss_"+k) === s) this.setPending(k, false); };
     try {
-      if (s.length < this.CHUNK) { tg.CloudStorage.setItem(k, s); return; }
-      const n = Math.ceil(s.length / this.CHUNK);
-      for (let i = 0; i < n; i++) tg.CloudStorage.setItem(`${k}_c${i}`, s.slice(i * this.CHUNK, (i + 1) * this.CHUNK));
-      tg.CloudStorage.setItem(k, "__chunks:" + n);
+      if (s.length < this.CHUNK) return tg.CloudStorage.setItem(k, s, ok);
+      const parts = this.split(s);
+      parts.forEach((p, i) => tg.CloudStorage.setItem(`${k}_c${i}`, p));
+      tg.CloudStorage.setItem(k, "__chunks:" + parts.length, ok);   // işaret en son yazılır
     } catch(e){}
   },
   syncFromCloud(keys, done){
-    if (!can("6.9")) return done();
-    const put = (k, v) => { try { localStorage.setItem("kpss_"+k, v); } catch(e){} };
+    const finish = (changed) => {
+      this.ready = true;
+      // buluttaki kayıtla ezilmeyen erken değişiklikler + önceki oturumdan gönderilemeyenler
+      for (const k of this.early) this.setPending(k, true);
+      this.early.clear();
+      for (const k of this.pending()) if (SYNC_KEYS.includes(k)) this.push(k);
+      done(changed);
+    };
+    if (!can("6.9")) return finish(false);
+    const pend = new Set(this.pending());
+    let changed = false;
+    const put = (k, v) => {
+      if (pend.has(k)) return;                                   // yerelde gönderilmemiş daha yeni kayıt var
+      this.early.delete(k);                                      // bulut kazandı, erken yerel değişiklik gönderilmez
+      try { if (localStorage.getItem("kpss_"+k) !== v) { localStorage.setItem("kpss_"+k, v); changed = true; } } catch(e){}
+    };
     try {
       tg.CloudStorage.getItems(keys, (err, vals) => {
-        if (err || !vals) return done();
+        if (err || !vals) return finish(false);
         const chunked = {};
         for (const k of keys) {
           const v = vals[k]; if (!v) continue;
           if (v.startsWith("__chunks:")) chunked[k] = +v.slice(9); else put(k, v);
         }
         const parts = Object.entries(chunked).flatMap(([k, n]) => [...Array(n)].map((_, i) => `${k}_c${i}`));
-        if (!parts.length) return done();
+        if (!parts.length) return finish(changed);
         tg.CloudStorage.getItems(parts, (err2, pv) => {
           if (!err2 && pv) for (const [k, n] of Object.entries(chunked)) {
             const s = [...Array(n)].map((_, i) => pv[`${k}_c${i}`] || "").join("");
             try { JSON.parse(s); put(k, s); } catch(e){}   // eksik parça varsa yerel kaydı bozma
           }
-          done();
+          finish(changed);
         });
       });
-    } catch(e){ done(); }
+    } catch(e){ finish(false); }
   }
 };
 
@@ -579,7 +623,12 @@ function saveExam(){
   customDate.value = "";
   toggleExamEdit(); tick(); haptic("medium");
 }
+let lastDay = null;
 function tick(){
+  // uygulama açıkken gece yarısı geçerse: Koç ve Pomodoro yeni güne geçsin
+  const nowDay = dayKey();
+  if (lastDay && lastDay !== nowDay) { if (selDay === lastDay) selDay = null; renderPomoStats(); renderBuddy(); }
+  lastDay = nowDay;
   const ex = currentExam(), target = new Date(ex.date);
   examName.textContent = ex.name;
   examDateTxt.textContent = target.toLocaleString("tr-TR",{dateStyle:"full",timeStyle:"short"}) + (ex.tentative ? " · 📌 tahmini tarih" : "");
@@ -886,7 +935,10 @@ function streaks(){
     const p = new Date(k + "T12:00"); p.setDate(p.getDate() - 1);
     run = prev === dayKey(p) && run > 0 ? run + 1 : 1; prev = k; best = Math.max(best, run);
   }
-  return { cur, best: Math.max(best, cur) };
+  // en uzun seri ayrıca saklanır; eski günler silinse de düşmez
+  const kept = +store.get(key("best"), 0), b = Math.max(best, cur, kept);
+  if (b > kept) store.set(key("best"), b);
+  return { cur, best: b };
 }
 /* ===== Haftalık plan =====
    plans (KPSS: "plans", YKS: "plans_yks") = { "YYYY-AA-GG": { gen, tasks:[{id,title,sub,topic?,custom?,moved?}], done:[id] } }
@@ -901,26 +953,40 @@ function planMeta(){
   const queues = subjects.map((s, si) => ({ s, si, items: s.topics.map(([t], ti) => ({ t, si, ti })).filter(x => !done[x.si + "_" + x.ti]) }))
     .filter(x => x.items.length).sort((a, b) => b.s.q - a.s.q);
   const remaining = queues.reduce((a, x) => a + x.items.length, 0);
-  const daysLeft = Math.max(1, Math.ceil((new Date(currentExam().date) - new Date()) / 864e5));
-  const review = Math.min(30, Math.floor(daysLeft * 0.2));          // son günler tekrar ve deneme için
-  const studyDays = Math.max(1, daysLeft - review);
+  const left = Math.ceil((new Date(currentExam().date) - new Date()) / 864e5);
+  const passed = left < 0;                                          // sınav tarihi geçti
+  const daysLeft = Math.max(1, left);
+  const review = passed ? 0 : Math.min(30, Math.floor(daysLeft * 0.2));   // son günler tekrar ve deneme için
+  const studyDays = passed ? 30 : Math.max(1, daysLeft - review);         // tarih geçtiyse 30 günlük tempo varsay
   const perDay = remaining ? Math.ceil(remaining / studyDays) : 0;
   const n = Math.min(4, Math.max(remaining ? 1 : 0, perDay));
-  return { queues, remaining, daysLeft, review, perDay, n };
+  return { queues, remaining, daysLeft, review, perDay, n, passed };
 }
 // k gün sonrası (0 = bugün) için konu seçimi: derslere sırayla dağıtılır, önceki günlerin konuları alınmış sayılır
+// Son 6 günün planlarında geçen konular (yeni gün planı bunları tekrar seçmez → tahmin ile gerçek plan aynı çıkar)
+function recentTopics(){
+  const plans = getPlans(), s = new Set();
+  for (let i = 1; i <= 6; i++) plans[dayKey(daysAgo(i))]?.tasks.forEach(t => t.topic && s.add(t.topic));
+  return s;
+}
 function autoTopics(k, meta, exclude = []){
-  const subjects = M().subjects, taken = new Set(exclude), tp = getPlans()[dayKey()];
+  const subjects = M().subjects, tk = x => x.si + "_" + x.ti, tp = getPlans()[dayKey()];
+  const fixed = new Set(exclude), recent = recentTopics();
   let start = 0;
-  if (k > 0 && tp?.gen) { tp.tasks.forEach(t => t.topic && taken.add(t.topic)); start = 1; }
+  if (k > 0 && tp?.gen) { tp.tasks.forEach(t => t.topic && recent.add(t.topic)); start = 1; }
+  const pick = (day, skip) => {
+    const qs = meta.queues.map(q => ({ ...q, items: q.items.filter(x => !skip.has(tk(x))) })).filter(q => q.items.length);
+    const off = (localDayNum() + day) % Math.max(1, qs.length), out = [];
+    for (let r = 0; out.length < meta.n && r < 50; r++)
+      for (let j = 0; j < qs.length && out.length < meta.n; j++) { const it = qs[(j + off) % qs.length].items[r]; if (it) out.push(it); }
+    return out;
+  };
   let picks = [];
   for (let day = start; day <= k; day++) {
-    const qs = meta.queues.map(q => ({ ...q, items: q.items.filter(x => !taken.has(x.si + "_" + x.ti)) })).filter(q => q.items.length);
-    const off = (localDayNum() + day) % Math.max(1, qs.length);
-    picks = [];
-    for (let r = 0; picks.length < meta.n && r < 50; r++)
-      for (let j = 0; j < qs.length && picks.length < meta.n; j++) { const it = qs[(j + off) % qs.length].items[r]; if (it) picks.push(it); }
-    picks.forEach(p => taken.add(p.si + "_" + p.ti));
+    picks = pick(day, new Set([...fixed, ...recent]));
+    if (picks.length < meta.n)   // yeni konu kalmadıysa yakın zamanda planlananlardan tamamla
+      for (const m of pick(day, new Set([...fixed, ...picks.map(tk)]))) if (picks.length < meta.n && !picks.some(p => tk(p) === tk(m))) picks.push(m);
+    picks.forEach(p => recent.add(tk(p)));
   }
   return picks.map(p => ({ id: `t${p.si}_${p.ti}`, title: p.t, sub: `${subjects[p.si].name} · konu çalış + 20 soru`, topic: `${p.si}_${p.ti}` }));
 }
@@ -986,7 +1052,7 @@ function moveTask(dk, id){
 }
 function addTask(){
   const title = bdNew.value.trim(); if (!title) return;
-  const dk = selDay || dayKey(); if (dk < dayKey()) return;
+  const dk = selDay || dayKey(); if (dk < dayKey()) { say("Geçmiş bir güne görev eklenemez. Bugünü ya da ileri bir günü seç."); return; }
   editPlan(dk, p => p.tasks.push({ id: "c" + Date.now(), title: title.slice(0, 60), sub: "Kendi görevin", custom: true }));
   bdNew.value = ""; hapticOk();
 }
@@ -1045,10 +1111,11 @@ function resetCoach(what){
     }
     else if (what === "today") {
       const log = getLog(); delete log[dayKey()]; store.set(key("log"), log);
-      if (tp) { tp.done = []; tp.tasks.forEach(t => delete t.moved); savePlans(plans); }
+      if (tp) { tp.done = []; savePlans(plans); }   // taşınan görevler yerinde kalır (yoksa yarında kopyası olurdu)
     }
     else { store.set(key("log"), {}); store.set(key("goal"), 120); store.set(key("topics"), {}); store.set(key("plans"), {}); }
-    if (what !== "topics") { store.set("pomo", { day: dayKey(), count: 0, min: 0 }); renderPomoStats(); }
+    if (what === "all") store.set(key("best"), 0);
+    // Pomodoro sayacı iki sınav için ortak olduğundan sıfırlamada ona dokunulmaz
     hapticOk(); renderTopics(); renderBuddy();
   };
   ask(q, go);
@@ -1057,7 +1124,7 @@ function goPomodoro(){ document.querySelector('nav button[data-tab="sayac"]').cl
 function renderBuddy(){
   const goal = getGoal(), log = getLog(), today = log[dayKey()] || 0, { cur, best } = streaks();
   const meta = planMeta(), tp = renderPlan(meta), ta = activeTasks(tp), doneCount = ta.filter(t => tp.done.includes(t.id)).length;
-  const plan = { tasks: ta, perDay: meta.perDay };
+  const plan = { tasks: ta, perDay: meta.passed ? 0 : meta.perDay };
   bdGoal.value = String(goal);
   rsTopicsBtn.textContent = `${mode.toUpperCase()} konu işaretlerini sıfırla`;
   rsMode.textContent = mode.toUpperCase();
@@ -1074,9 +1141,9 @@ function renderBuddy(){
   if (doneCount === plan.tasks.length && plan.tasks.length) msg += "<br>Planın da bitti, dinlenmeyi hak ettin 🌙";
   bdMsg.innerHTML = msg;
   // plan
-  bdPace.textContent = meta.remaining
-    ? `${meta.remaining} konu kaldı · sınava ${meta.daysLeft} gün · günde ~${meta.perDay} konu (son ${meta.review} gün tekrar ve denemeye ayrıldı)`
-    : "Tüm konuları bitirdin! 🎉 Artık tekrar ve deneme zamanı.";
+  bdPace.textContent = !meta.remaining ? "Tüm konuları bitirdin! 🎉 Artık tekrar ve deneme zamanı."
+    : meta.passed ? `${meta.remaining} konu kaldı · sınav tarihin geçti, Sayaç'tan yeni sınavını seç.`
+    : `${meta.remaining} konu kaldı · sınava ${meta.daysLeft} gün · günde ~${meta.perDay} konu` + (meta.review ? ` (son ${meta.review} gün tekrar ve denemeye ayrıldı)` : "");
   // bu hafta: Pazartesi → Pazar, bugünün sütununda "Bugün" yazar, gelecek günler boş kalır
   const vals7 = [...Array(7)].map((_, i) => log[dayKey(daysAgo(6 - i))] || 0);   // son 7 gün (ortalama için)
   const todayIdx = (new Date().getDay() + 6) % 7;                                  // Pzt=0 … Paz=6
@@ -1098,7 +1165,10 @@ function renderBuddy(){
   const prevA = lastA && atts.slice(0, -1).reverse().find(a => a.p === lastA.p);   // aynı puan türündeki bir önceki
   if (lastA && prevA) {
     const d = lastA.sc - prevA.sc;
-    tips.push(d >= 0 ? `📈 Son ${lastA.p} denemende puanın <b>${fmt(d, 2)}</b> arttı, tebrikler!` : `📉 Son ${lastA.p} denemende puanın <b>${fmt(-d, 2)}</b> düştü. Yanlışlarını incele, moral bozmak yok.`);
+    const tn = esc({ SOZ: "SÖZ", DIL: "DİL" }[lastA.p] || lastA.p);
+    tips.push(Math.abs(d) < 0.005 ? `➖ Son ${tn} denemende puanın bir öncekiyle aynı.`
+      : d > 0 ? `📈 Son ${tn} denemende puanın <b>${fmt(d, 2)}</b> arttı, tebrikler!`
+      : `📉 Son ${tn} denemende puanın <b>${fmt(-d, 2)}</b> düştü. Yanlışlarını incele, moral bozmak yok.`);
     if (lastA.s && prevA.s) {   // en çok düşen ders
       const drops = Object.keys(lastA.s).filter(id => id in prevA.s).map(id => [id, lastA.s[id] - prevA.s[id]]).sort((a, b) => a[1] - b[1]);
       if (drops.length && drops[0][1] < 0) tips.push(`🔻 En çok düşen ders: <b>${esc(M().tests[drops[0][0]]?.[0] || drops[0][0])}</b> (${fmt(drops[0][1], 2)} net). Bu hafta ona biraz daha zaman ayır.`);
@@ -1147,7 +1217,7 @@ function openAdLink(url){
 function activeAds(list, place){
   const now = new Date();
   return (list || []).filter(a => (a.where || "popup") === place
-    && (!a.start || new Date(a.start) <= now) && (!a.end || new Date(a.end + (a.end.length <= 10 ? "T23:59:59" : "")) >= now)
+    && (!a.start || new Date(a.start + (a.start.length <= 10 ? "T00:00:00" : "")) <= now) && (!a.end || new Date(a.end + (a.end.length <= 10 ? "T23:59:59" : "")) >= now)
     && (!a.mode || a.mode === mode));
 }
 function showPopupAd(ad){
@@ -1187,7 +1257,8 @@ fetch("ads.json?v=" + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : 
 }).catch(() => {});
 document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => renderBannerAd(ADS)));
 
-store.syncFromCloud(SYNC_KEYS, initAll);
+// buluttan gelen veri farklıysa ekranı yenile (aynıysa yazmakta olan kullanıcıyı bölme)
+store.syncFromCloud(SYNC_KEYS, changed => { if (changed) initAll(); });
 </script>
 </body>
 </html>
