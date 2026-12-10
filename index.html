@@ -275,7 +275,7 @@ th{color:var(--hint);font-weight:500}
   </div>
 
   <div class="card">
-    <h2>📅 Son 7 Gün</h2>
+    <h2>📅 Bu Hafta</h2>
     <div id="bdWeek"></div>
   </div>
 
@@ -924,14 +924,18 @@ function renderBuddy(){
       <span class="t">${esc(t.title)}<span class="sub">${esc(t.sub)}</span></span>
       ${t.topic ? `<button class="small ghost" onclick="finishTopic('${t.topic}')">Konu bitti ✓</button>` : ""}</div>`;
   }).join("");
-  // son 7 gün
-  const days = [...Array(7)].map((_, i) => daysAgo(6 - i)), vals7 = days.map(d => log[dayKey(d)] || 0);
-  const max = Math.max(goal, ...vals7), names = ["Paz","Pzt","Sal","Çar","Per","Cum","Cmt"];
+  // bu hafta: Pazartesi → Pazar, bugünün sütununda "Bugün" yazar, gelecek günler boş kalır
+  const vals7 = [...Array(7)].map((_, i) => log[dayKey(daysAgo(6 - i))] || 0);   // son 7 gün (ortalama için)
+  const todayIdx = (new Date().getDay() + 6) % 7;                                  // Pzt=0 … Paz=6
+  const week = [...Array(7)].map((_, i) => daysAgo(todayIdx - i));
+  const wv = week.map((d, i) => i > todayIdx ? null : (log[dayKey(d)] || 0));
+  const max = Math.max(goal, ...wv.map(v => v || 0)), names = ["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"];
   const BH = 90;   // çubuk alanı yüksekliği (px)
-  bdWeek.innerHTML = `<div class="week" style="height:${BH + 14}px"><div class="goal" style="bottom:${goal / max * BH}px"></div>` + days.map((d, i) =>
-    `<div class="col"><span class="d">${vals7[i] || ""}</span><div class="b ${vals7[i] >= goal ? "hit" : ""}" style="height:${Math.round(vals7[i] / max * BH)}px"></div></div>`).join("") + `</div>
-    <div class="week" style="height:auto;margin-top:4px">${days.map((d, i) => `<span class="d" style="text-align:center">${i === 6 ? "Bugün" : names[d.getDay()]}</span>`).join("")}</div>
-    <p class="muted" style="margin:8px 0 0">Bu hafta toplam <b>${Math.floor(vals7.reduce((a, b) => a + b, 0) / 60)} sa ${vals7.reduce((a, b) => a + b, 0) % 60} dk</b> · turuncu çizgi günlük hedefin</p>`;
+  const weekTotal = wv.reduce((a, v) => a + (v || 0), 0);
+  bdWeek.innerHTML = `<div class="week" style="height:${BH + 14}px"><div class="goal" style="bottom:${goal / max * BH}px"></div>` + wv.map(v =>
+    `<div class="col"><span class="d">${v || ""}</span>${v === null ? "" : `<div class="b ${v >= goal ? "hit" : ""}" style="height:${Math.round(v / max * BH)}px"></div>`}</div>`).join("") + `</div>
+    <div class="week" style="height:auto;margin-top:4px">${names.map((n, i) => `<span class="d" style="text-align:center${i === todayIdx ? ";color:var(--accent);font-weight:700" : ""}">${i === todayIdx ? "Bugün" : n}</span>`).join("")}</div>
+    <p class="muted" style="margin:8px 0 0">Bu hafta toplam <b>${Math.floor(weekTotal / 60)} sa ${weekTotal % 60} dk</b> · turuncu çizgi günlük hedefin</p>`;
   // notlar
   const tips = [], subjects = M().subjects, td = store.get(key("topics"), {});
   const prog = subjects.map((s, si) => ({ s, p: s.topics.filter((_, ti) => td[si + "_" + ti]).length / s.topics.length }));
