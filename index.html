@@ -146,7 +146,10 @@ th{color:var(--hint);font-weight:500}
 .bhead{display:flex;gap:8px;align-items:center;margin-top:6px}
 .bhead .seg{flex:1}
 .bcredit{cursor:pointer;font-size:min(13px,3.4vw);padding:6px 8px;color:var(--text);background:var(--bg);white-space:nowrap}
-#bExamSeg button{white-space:nowrap;font-size:min(13px,3.4vw);padding:8px 2px;min-width:0}
+.bexdd{flex:1;min-width:0}
+#bExamPick{width:100%;background:var(--bg);color:var(--text);font-weight:700;font-size:15px;padding:9px 12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#bExamSeg button{display:block;width:100%;text-align:left;padding:11px 12px;background:none;color:var(--text);font-weight:600;font-size:15px;white-space:nowrap}
+#bExamSeg button.on{background:var(--accent);color:var(--accent-text)}
 .bsub{margin:10px 0 4px;background:var(--bg)}
 .bsub button{font-size:min(13px,3.4vw);padding:8px 2px;white-space:nowrap}
 .bcard{position:relative;margin:12px 0;border-radius:22px;overflow:hidden;background:var(--bg);box-shadow:0 6px 24px rgba(0,0,0,.12);touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .25s ease,opacity .25s ease}
@@ -205,7 +208,8 @@ th{color:var(--hint);font-weight:500}
   <div class="card" id="bNotice" style="display:none"></div>
   <div id="bApp">
     <div class="bhead">
-      <div class="seg" id="bExamSeg" aria-label="Hangi sınavın kartları"><button data-e="kpss">KPSS</button><button data-e="yks">YKS</button><button data-e="ags">AGS</button><button data-e="dgs">DGS</button></div>
+      <div class="exdd bexdd"><button id="bExamPick" aria-haspopup="true" aria-expanded="false" onclick="bToggleExam(event)">📚 KPSS kartları ▾</button>
+        <div class="exmenu" id="bExamSeg" role="menu" aria-label="Hangi sınavın kartları"><button data-e="kpss">📚 KPSS</button><button data-e="yks">🎓 YKS</button><button data-e="ags">🍎 AGS</button><button data-e="dgs">🪜 DGS</button></div></div>
       <span class="pill bcredit" id="bCredit" onclick="bGo('shop')">💎 0 hak</span>
     </div>
     <div class="seg bsub" id="bSub">
@@ -1785,12 +1789,20 @@ function closeBuddy(){
   buddyOpen = false;
   document.querySelector("main").style.display = ""; document.querySelector("nav").style.display = "";
   buddyView.style.display = "none"; appTitle.textContent = M().title;
-  document.querySelectorAll(".bov").forEach(x => x.remove());
+  document.querySelectorAll(".bov").forEach(x => x.remove()); bToggleExam(null, false);
   try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.hide(); } } catch(e){}
   const y = bScrollY; window.scrollTo(0, y); setTimeout(() => window.scrollTo(0, y), 0);   // sayfa yeniden çizildikten sonra da
 }
 document.querySelectorAll("#bSub button").forEach(b => b.onclick = () => bGo(b.dataset.v));
+// Buddy'de sadece seçili sınav görünür; basınca liste açılır (Buddy'den çıkmadan başka sınavın kartlarına geçilir)
+function bToggleExam(e, open){
+  if (e) e.stopPropagation();
+  const o = open ?? !bExamSeg.classList.contains("open");
+  bExamSeg.classList.toggle("open", o); bExamPick.setAttribute("aria-expanded", o); if (o) haptic();
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".bexdd")) bToggleExam(null, false); });
 document.querySelectorAll("#bExamSeg button").forEach(b => b.onclick = () => {
+  bToggleExam(null, false);
   if (b.dataset.e === mode) return;
   mode = b.dataset.e; store.set("mode", mode); haptic(); B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; renderMode();
 });
@@ -1801,6 +1813,7 @@ const bMine = () => B.me?.cards?.[mode] || null;
 
 async function renderBuddyView(refresh){
   document.querySelectorAll("#bExamSeg button").forEach(b => b.classList.toggle("on", b.dataset.e === mode));
+  bExamPick.textContent = `${M().title.split(" ")[0]} ${mode.toUpperCase()} kartları ▾`;
   document.querySelectorAll("#bSub button").forEach(b => b.classList.toggle("on", b.dataset.v === B.view));
   if (!bReady()) {
     bNotice.style.display = "block"; bApp.style.display = "none";
