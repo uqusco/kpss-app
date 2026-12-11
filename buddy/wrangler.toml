@@ -25,7 +25,7 @@ binding = "DB"
 database_name = "kpss-buddy"
 database_id = "86582a43-e949-4871-9ada-1e327dd427f8"
 
-# istek sınırı: kişi başı dakikada 120, IP başı dakikada 300 istek (kötüye kullanımda D1 kotası tükenmesin)
+# istek sınırı: kişi başı dakikada 120 istek; IP başı 300 sadece doğrulanamayan isteklere (kötüye kullanımda D1 kotası tükenmesin)
 [[unsafe.bindings]]
 name = "RL_USER"
 type = "ratelimit"

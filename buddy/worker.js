@@ -281,8 +281,9 @@ const SLOW = "Çok hızlı işlem yapıyorsun. Birkaç saniye bekleyip tekrar de
 async function api(req, env, url, ctx) {
   // arka plan işi: cevabı bekletmez (ör. kart sahibine Telegram bildirimi); test ortamında ctx yoksa beklenir
   const later = (p) => ctx?.waitUntil ? ctx.waitUntil(p) : p;
-  if (!(await allowed(env.RL_IP, "ip:" + (req.headers.get("cf-connecting-ip") || "?")))) return err(SLOW, 429, { slow: true });
   const auth = await verifyInitData(req.headers.get("x-init-data"), env.BOT_TOKEN);
+  // IP sınırı sadece doğrulanamayan isteklere (mobil operatörlerde binlerce kişi aynı IP'yi paylaşır)
+  if (!auth && !(await allowed(env.RL_IP, "ip:" + (req.headers.get("cf-connecting-ip") || "?")))) return err(SLOW, 429, { slow: true });
   if (!auth) return err("Oturum doğrulanamadı. Uygulamayı Telegram içinden yeniden aç.", 401);
   const uid = auth.user.id;
   if (!(await allowed(env.RL_USER, "u:" + uid))) return err(SLOW, 429, { slow: true });

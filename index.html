@@ -14,7 +14,7 @@
   --accent: var(--tg-theme-button-color, #2481cc);
   --accent-text: var(--tg-theme-button-text-color, #ffffff);
   --link: var(--tg-theme-link-color, #2481cc);
-  --danger: #e5484d; --ok: #30a46c; --warn: #f5a524;
+  --danger: #c4262e; --ok: #18794e; --warn: #f5a524;
   --radius: 14px;
   color-scheme: light dark;   /* tarih seçici, açılır listeler temaya uysun */
 }
@@ -24,10 +24,10 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg2);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom));overflow-x:hidden}
-header{padding:16px 16px 4px}
+header{padding:16px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left))}
 header h1{margin:0;font-size:20px}
 header p{margin:2px 0 0;color:var(--hint);font-size:13px}
-main{padding:8px 12px}
+main{padding:8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left))}
 .card{background:var(--bg);border-radius:var(--radius);padding:14px;margin:10px 0}
 .card h2{margin:0 0 10px;font-size:16px}
 .muted{color:var(--hint);font-size:13px}
@@ -50,7 +50,7 @@ button:active{opacity:.8}
 .result{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:4px 12px;padding:12px;border-radius:12px;background:var(--bg2);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
 .bar{height:8px;border-radius:99px;background:var(--bg2);overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);border-top:1px solid rgba(128,128,128,.20);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);border-top:1px solid rgba(128,128,128,.20);padding:6px max(4px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left))}
 nav button{flex:1;background:none;color:var(--hint);padding:6px 0;font-size:11px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:2px}
 body.kb nav{display:none}   /* klavye açık: alt menü yazı kutusunu kapatmasın */
 .buddyhead{display:flex;gap:10px;align-items:flex-start}
@@ -740,10 +740,20 @@ function applyTheme(){
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   const hint = hex(p.hint_color || cssVar("--tg-theme-hint-color")), bg2 = hex(p.secondary_bg_color || cssVar("--tg-theme-secondary-bg-color")) || bg;
   root.style.removeProperty("--hint");
-  if (hint && bg2 && tx && ratio(hint, bg2) < 4.5) {
+  const grounds = [bg, bg2].filter(Boolean), worst = (h) => Math.min(...grounds.map(g => ratio(h, g)));
+  const toHex = (h) => "#" + h.map(v => v.toString(16).padStart(2, "0")).join("");
+  if (hint && grounds.length && tx && worst(hint) < 4.5) {
     let h = hint;
-    for (let k = 1; k <= 10 && ratio(h, bg2) < 4.5; k++) h = hint.map((v, i) => Math.round(v + (tx[i] - v) * k / 10));
-    root.style.setProperty("--hint", "#" + h.map(v => v.toString(16).padStart(2, "0")).join(""));
+    for (let k = 1; k <= 10 && worst(h) < 4.5; k++) h = hint.map((v, i) => Math.round(v + (tx[i] - v) * k / 10));
+    root.style.setProperty("--hint", toHex(h));
+  }
+  // kırmızı/yeşil durum yazıları: koyu temada açık ton, açık temada koyu ton; yetmezse yazı rengine doğru kaydır
+  for (const [name, light, dark] of [["--danger", [196, 38, 46], [255, 128, 128]], ["--ok", [24, 121, 78], [76, 214, 143]]]) {
+    if (!grounds.length) { root.style.removeProperty(name); continue; }
+    const darkBg = lum(grounds[0]) < 0.18, base = darkBg ? dark : light, to = tx || (darkBg ? [255, 255, 255] : [0, 0, 0]);
+    let col = base;
+    for (let k = 1; k <= 10 && worst(col) < 4.5; k++) col = base.map((v, i) => Math.round(v + (to[i] - v) * k / 10));
+    root.style.setProperty(name, toHex(col));
   }
 }
 if (tg) {
@@ -753,6 +763,7 @@ if (tg) {
     applyTheme();
     try { tg.onEvent("themeChanged", applyTheme); } catch(e){}   // tema değişince açılır liste/tarih seçici de uysun
     try { tg.setHeaderColor("secondary_bg_color"); } catch(e){}
+    try { if (can("7.7")) tg.disableVerticalSwipes(); } catch(e){}   // sayfayı aşağı kaydırırken uygulama yanlışlıkla kapanmasın
     const u = tg.initDataUnsafe?.user;
     if (u?.first_name) document.getElementById("hello").textContent = `Merhaba ${u.first_name}! ${QUOTES[new Date().getDate()%QUOTES.length]}`;
   }
@@ -784,6 +795,16 @@ document.addEventListener("focusin", (e) => {
   setTimeout(() => { try { if (document.activeElement === e.target) e.target.scrollIntoView({ block: "center", behavior: "smooth" }); } catch(x){} }, 300);
 });
 document.addEventListener("focusout", () => setTimeout(() => { if (!isTypeField(document.activeElement)) document.body.classList.remove("kb"); }, 50));
+// görünür alan tekrar tam boya döndüyse klavye kapanmıştır (Android geri tuşu: odak kutuda kalır)
+let fullH = 0;
+const viewH = () => Math.round(window.visualViewport?.height || window.innerHeight || 0);
+function kbCheck(){
+  const h = viewH(); if (!h) return;
+  if (!document.body.classList.contains("kb")) { fullH = Math.max(fullH, h); return; }
+  if (h >= fullH * 0.9) document.body.classList.remove("kb");
+}
+try { fullH = viewH(); window.visualViewport ? window.visualViewport.addEventListener("resize", kbCheck) : window.addEventListener("resize", kbCheck); } catch(e){}
+try { if (inTG) tg.onEvent("viewportChanged", (e) => { if (!e || e.isStateStable !== false) kbCheck(); }); } catch(e){}
 const ask = (q, cb, onCancel) => {
   if ((popupOpen && popupText === q) || popupQ.some(p => p[0] === "ask" && p[1] === q)) return;   // çift dokunuşta aynı soru iki kez sorulmaz
   popupQ.push(["ask", q, cb, onCancel]); popupNext();
@@ -896,6 +917,8 @@ const store = {
     this.record(k, old, v);
     if (can("6.9")) { clearTimeout(this.timers[k]); this.timers[k] = setTimeout(() => this.push(k), 700); }
   },
+  // bekleyen (700 ms) gönderimleri hemen yap: uygulama arka plana alınırken/kapanırken
+  flush(){ for (const k of Object.keys(this.timers)) { clearTimeout(this.timers[k]); delete this.timers[k]; this.push(k); } },
   // gönder; okuma ya da yazma başarısızsa 30 sn sonra tekrar dene (uygulama açık kaldıkça)
   async push(k){
     const r = await this.syncKeys([k]);
@@ -2314,9 +2337,10 @@ async function bSave(){
   } catch(e){ B.err = e.message; const el = document.getElementById("bFormErr"); if (el) el.textContent = e.message; }
   finally { const b2 = document.getElementById("bSave"); if (b2) b2.disabled = false; }
 }
+let bPubBusy = false;
 function bPublish(on){
   const ex = mode;
-  const go = async () => { try { await bapi("card/publish", { exam: ex, published: on }); if (B.me.cards[ex]) B.me.cards[ex].published = on; hapticOk(); if (B.view === "mine") bMineView(); } catch(e){ say(e.message); } };
+  const go = async () => { if (bPubBusy) return; bPubBusy = true; try { await bapi("card/publish", { exam: ex, published: on }); if (B.me.cards[ex]) B.me.cards[ex].published = on; hapticOk(); if (B.view === "mine") bMineView(); } catch(e){ say(e.message); } finally { bPubBusy = false; } };
   on ? go() : ask("Kartın yayından kaldırılsın mı? Kimse seni bulamaz ama açtığın kartlar kaybolmaz.", go);
 }
 function bDelete(){
@@ -2408,7 +2432,8 @@ async function bBuy(){
         if (B.me.credits > before) break;
       }
       hapticOk();
-      say(B.me.credits > before ? `Ödemen alındı ✅ ${B.me.credits - before} hak eklendi.` : "Ödemen alındı. Hakkın birkaç dakika içinde eklenecek."); bShop();
+      say(B.me.credits > before ? `Ödemen alındı ✅ ${B.me.credits - before} hak eklendi.` : "Ödemen alındı. Hakkın birkaç dakika içinde eklenecek.");
+      if (buddyOpen && B.view === "shop") bShop(); else if (buddyOpen) renderBuddyView();
     };
     if (can("6.1")) tg.openInvoice(r.link, done); else { openTg(r.link); btn.disabled = false; }
   } catch(e){ btn.disabled = false; say(e.message); }
@@ -2503,8 +2528,9 @@ async function runSync(){
 }
 runSync();
 buddyPing();   // davet sayımı için (Telegram içinde ve sunucu ayarlıysa)
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") runSync(); });
-try { if (inTG) tg.onEvent("activated", runSync); } catch(e){}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") runSync(); else store.flush(); });
+window.addEventListener("pagehide", () => store.flush());
+try { if (inTG) { tg.onEvent("activated", runSync); tg.onEvent("deactivated", () => store.flush()); } } catch(e){}
 </script>
 </body>
 </html>
