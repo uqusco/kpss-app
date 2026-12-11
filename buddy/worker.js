@@ -282,6 +282,24 @@ async function api(req, env, url) {
       .bind(uid, exam, now - SKIP_DAYS * DAY).first();
     return json({ cards: rows.results.map(publicCard), skipped: skipped.n });
   }
+  // 🎲 rastgele eşleş: kartlara bakarken geçerli olan bütün kurallara uyan (sınav, cinsiyet tercihi, engel, açılmamış,
+  // yakında geçilmemiş) kartlar arasından konuma bakmadan rastgele biri seçilir; açma işlemi /reveal ile (hak orada düşer)
+  if (path === "random" && method === "GET") {
+    if (!EXAMS.includes(exam)) return err("Sınav türü hatalı.");
+    const mine = await env.DB.prepare("SELECT 1 FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).first();
+    if (!mine) return err("Eşleşmek için önce kendi kartını oluştur.", 409, { needCard: true });
+    const row = await env.DB.prepare(`
+      SELECT c.cid FROM cards c JOIN users u ON u.id = c.user_id
+      WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND c.user_id <> ?2
+        AND c.cid NOT IN (SELECT cid FROM reveals WHERE viewer = ?2)
+        AND c.cid NOT IN (SELECT cid FROM skips WHERE viewer = ?2 AND at > ?3)
+        AND c.user_id NOT IN (SELECT b FROM blocks WHERE a = ?2)
+        AND c.user_id NOT IN (SELECT a FROM blocks WHERE b = ?2)
+        AND ${GENDER_SQL("?4", "?5")}
+      ORDER BY random() LIMIT 1`).bind(exam, uid, now - SKIP_DAYS * DAY, user.gender || null, user.gpref || "all").first();
+    if (!row) return err("Şu an eşleşebileceğin yeni kimse yok. Biraz sonra tekrar dene.", 404, { none: true });
+    return json({ cid: row.cid });
+  }
   if (path === "skip" && method === "POST") {
     if (!/^[a-z0-9]{12}$/.test(body.cid || "")) return err("Kart bulunamadı.", 404);
     await env.DB.prepare("INSERT OR REPLACE INTO skips (viewer, cid, at) VALUES (?, ?, ?)").bind(uid, body.cid, now).run();

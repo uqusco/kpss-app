@@ -1940,7 +1940,9 @@ async function bBrowse(){
       <button class="breport" onclick="bReport('${c.cid}')">⚑ Bildir</button>${bCardHTML(c)}
       <div class="binfo" style="padding-top:0"><div class="bact"><button class="ghost" onclick="bSkip()">✕ Geç</button>
       <button onclick="bReveal()">💚 Kartı aç</button></div></div></div>
-    <p class="muted" style="text-align:center;margin:4px 0">Sola kaydır: geç · sağa kaydır: kartı aç</p>`;
+    <p class="muted" style="text-align:center;margin:4px 0">Sola kaydır: geç · sağa kaydır: kartı aç</p>
+    <button id="bRandomBtn" style="width:100%;margin-top:8px;background:var(--bg);color:var(--accent);border:2px dashed var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.08)" onclick="bReveal(true)">🎲 Rastgele eşleş</button>
+    <p class="muted" style="text-align:center;margin:4px 0;font-size:12px">Kartlara bakmadan rastgele biriyle eşleşir, 1 hak kullanılır.</p>`;
   bSwipe(document.getElementById("bTop"));
 }
 function bSwipe(el){
@@ -1965,28 +1967,33 @@ async function bSkip(){
 }
 async function bResetSkips(){ try { await bapi("skips/reset", { exam: mode }); } catch(e){ return say(e.message); } B.skippedIds.clear(); B.deck = []; bBrowse(); }
 const bDrop = (cid) => { B.deck = B.deck.filter(x => x.cid !== cid); };   // kartı kimliğiyle çıkar (sıradaki kart yanlışlıkla gitmesin)
-function bReveal(){
-  const c = B.deck[0]; if (!c || B.busy) return;   // çift dokunuşta ikinci onay açılmaz
+// random = true: 🎲 rastgele eşleş (sunucu kurallara uyan herkesin içinden rastgele birini seçer, sonra aynı şekilde açılır)
+function bReveal(random){
+  const c = random ? null : B.deck[0]; if ((!random && !c) || B.busy) return;   // çift dokunuşta ikinci onay açılmaz
   const free = B.me.free;
   if (free && B.me.freeLeft < 1 && B.me.credits < 1) return say("Bugünkü ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙 Arkadaşlarını davet ederek fazladan hak kazanabilirsin.");
   if (!free && B.me.credits < 1) return ask("Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
+  const intro = random ? "🎲 Rastgele bir çalışma arkadaşı bulunsun ve kartı açılsın mı?" : "Bu kartı açmak istiyor musun?";
   const q = free && B.me.freeLeft > 0
-    ? "Bu kartı açmak istiyor musun? Bugünkü ücretsiz hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür."
-    : free ? `Bugünkü ücretsiz hakkın bitti. Davetten kazandığın 1 hak kullanılacak (${B.me.credits} hakkın var). Devam edilsin mi?`
+    ? `${intro} Bugünkü ücretsiz hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür.`
+    : free ? `${random ? intro + " " : ""}Bugünkü ücretsiz hakkın bitti. Davetten kazandığın 1 hak kullanılacak (${B.me.credits} hakkın var). Devam edilsin mi?`
+    : random ? `${intro} 1 hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür.`
     : "Bu kartı açmak için 1 hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür. Devam edilsin mi?";
   B.busy = true;
   ask(q, async () => {
+    let cid = c?.cid;
     try {
-      const r = await bapi("reveal", { cid: c.cid });
+      if (random) cid = (await bapi("random?exam=" + mode)).cid;
+      const r = await bapi("reveal", { cid });
       B.me.credits = r.credits; if (r.freeLeft !== undefined) B.me.freeLeft = r.freeLeft;
-      bDrop(c.cid); hapticOk();
+      bDrop(cid); hapticOk();
       B.me.revealed = [{ ...r.card, at: Date.now() }, ...(B.me.revealed || []).filter(x => x.cid !== r.card.cid)];
       bCreditText();
       bShowContact(r.card); if (B.view === "browse") bBrowse();
     } catch(e){
       if (e.data?.dailyLimit) { B.me.freeLeft = 0; bCreditText(); return say(e.message); }
       if (e.data?.needCredits) return ask("Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
-      if (e.status === 404) { bDrop(c.cid); if (B.view === "browse") bBrowse(); }
+      if (e.status === 404 && cid) { bDrop(cid); if (B.view === "browse") bBrowse(); }   // rastgelede kimse yoksa sadece mesaj
       say(e.message);
     } finally { B.busy = false; }
   }, () => { B.busy = false; });
