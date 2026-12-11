@@ -230,7 +230,6 @@ th{color:var(--hint);font-weight:500}
     <p class="muted" id="cdExtra" style="text-align:center;margin:12px 0 0"></p>
     <div id="examEdit" class="stack" style="display:none;margin-top:12px">
       <div><label for="examSelect">Sınav seç</label><select id="examSelect"></select></div>
-      <div><label for="customDate">Veya kendi tarihini gir</label><input type="datetime-local" id="customDate"></div>
       <button onclick="saveExam()">Kaydet</button>
     </div>
   </div>
@@ -1101,7 +1100,6 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 /* ---------- Geri sayım ---------- */
 function currentExam(){
   const ex = M().exams, sel = store.get(key("exam"), { id: ex[0].id });
-  if (sel.custom && !isNaN(new Date(sel.custom))) return { name: "Hedef Sınavım", date: sel.custom };   // bozuk tarih → varsayılan sınav
   return ex.find(e => e.id===sel.id) || ex[0];
 }
 function toggleExamEdit(){
@@ -1109,11 +1107,7 @@ function toggleExamEdit(){
   el.style.display = el.style.display==="none" ? "block" : "none";
 }
 function saveExam(){
-  const custom = customDate.value, t = custom ? new Date(custom) : null;
-  if (custom && (isNaN(t) || t.getFullYear() < 2000 || t.getFullYear() > new Date().getFullYear() + 10))
-    return say("Geçerli bir tarih seç (en fazla 10 yıl sonrası).");
-  store.set(key("exam"), custom ? { custom } : { id: examSelect.value });
-  customDate.value = "";
+  store.set(key("exam"), { id: examSelect.value });   // sadece resmî sınavlar (kendi tarihini girme kaldırıldı)
   toggleExamEdit(); tick(); haptic("medium");
 }
 let lastDay = null;
