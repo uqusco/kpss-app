@@ -1866,7 +1866,8 @@ async function renderBuddyView(refresh){
   document.querySelectorAll("#bSub button").forEach(b => b.classList.toggle("on", b.dataset.v === B.view));
   if (mode === "lgs") {   // 8. sınıf öğrencileri reşit değil: yabancılarla fotoğraf/kullanıcı adı paylaşılan Buddy kapalı
     bNotice.style.display = "block"; bApp.style.display = "none";
-    bNotice.innerHTML = `<h2>🎒 Buddy LGS'de kapalı</h2><p class="muted" style="margin:0">Buddy, tanımadığın kişilerle fotoğraf ve kullanıcı adı paylaşılabilen bir bölüm. 8. sınıf öğrencilerinin güvenliği için LGS'de açık değil.</p>
+    bNotice.innerHTML = `<h2>🔒 Buddy LGS'de kapalı</h2><p style="margin:0"><b>Küçük çocukların güvenliği için Buddy LGS'de kapalıdır.</b></p>
+      <p class="muted" style="margin:8px 0 0">Buddy, tanımadığın kişilerle fotoğraf ve kullanıcı adı paylaşılabilen bir bölüm. Bu yüzden 8. sınıf öğrencilerine açık değil.</p>
       <p class="muted" style="margin:8px 0 0">Arkadaşlarınla birlikte çalışmak istersen uygulamayı onlarla paylaşabilir, sayacı ve koçu birlikte kullanabilirsiniz. 💪</p>`;
     return;
   }
