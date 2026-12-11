@@ -1,2 +1,6 @@
 # testler sadece bu bilgisayarda kalır (yayınlanmaz)
 tests/
+# sunucu araçları ve gizli değerler
+buddy/node_modules/
+buddy/.wrangler/
+buddy/.dev.vars

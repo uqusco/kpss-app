@@ -1,0 +1,42 @@
+-- KPSS & YKS Asistanı — Buddy veritabanı (Cloudflare D1)
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,               -- Telegram kullanıcı kimliği (dışarıya hiç gönderilmez)
+  first_seen INTEGER NOT NULL,          -- ms
+  credits INTEGER NOT NULL DEFAULT 0,   -- kart açma hakkı
+  purchases INTEGER NOT NULL DEFAULT 0, -- başarılı ödeme sayısı (ilk alım 1 hak, sonrakiler 2 hak)
+  ref_by INTEGER,                       -- davet eden
+  ref_ok INTEGER NOT NULL DEFAULT 0,    -- bu kişinin daveti geçerli sayıldı mı
+  ref_count INTEGER NOT NULL DEFAULT 0, -- bu kişinin geçerli davet sayısı
+  ref_rewarded INTEGER NOT NULL DEFAULT 0, -- davetten verilen hak sayısı
+  ref_code TEXT UNIQUE,                 -- davet linkindeki kod (kimlik yerine)
+  banned INTEGER NOT NULL DEFAULT 0,
+  terms_at INTEGER                      -- kullanım koşullarını kabul zamanı
+);
+CREATE TABLE IF NOT EXISTS activity (
+  user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
+CREATE TABLE IF NOT EXISTS cards (
+  cid TEXT PRIMARY KEY,                 -- rastgele kart kimliği (kullanıcı kimliği yerine)
+  user_id INTEGER NOT NULL,
+  exam TEXT NOT NULL,                   -- kpss | yks
+  goal TEXT NOT NULL,                   -- JSON: {b,u} (YKS) ya da {k} (KPSS) — listelerden
+  slot TEXT NOT NULL, hours INTEGER NOT NULL,
+  ctype TEXT NOT NULL, contact TEXT NOT NULL,   -- whatsapp|telegram, kullanıcı adı (sadece açanlara)
+  il TEXT NOT NULL, ilce TEXT NOT NULL,         -- sadece sıralama için, kimseye gösterilmez
+  avatar TEXT NOT NULL DEFAULT '',
+  photo_blur TEXT, photo TEXT,                  -- bulanık küçük önizleme / net fotoğraf (sadece açanlara)
+  published INTEGER NOT NULL DEFAULT 1,
+  hidden INTEGER NOT NULL DEFAULT 0,            -- yönetici tarafından kaldırıldı
+  created INTEGER NOT NULL, updated INTEGER NOT NULL,
+  UNIQUE (user_id, exam)
+);
+CREATE INDEX IF NOT EXISTS cards_browse ON cards (exam, published, hidden);
+CREATE TABLE IF NOT EXISTS reveals (viewer INTEGER NOT NULL, cid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (viewer, cid));
+CREATE TABLE IF NOT EXISTS skips   (viewer INTEGER NOT NULL, cid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (viewer, cid));
+CREATE TABLE IF NOT EXISTS blocks  (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b));   -- a bildirdi b'yi: bir daha eşleşmezler
+CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, reporter INTEGER NOT NULL, cid TEXT NOT NULL, owner INTEGER NOT NULL, reason TEXT, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS payments (
+  charge_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, stars INTEGER NOT NULL, credits INTEGER NOT NULL,
+  at INTEGER NOT NULL, refunded INTEGER NOT NULL DEFAULT 0
+);

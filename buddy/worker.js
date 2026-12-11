@@ -1,0 +1,490 @@
+/* KPSS & YKS Asistanı — Buddy sunucusu (Cloudflare Worker + D1)
+   Görevleri:
+   - Mini App'ten gelen istekleri Telegram imzasıyla (initData) doğrular → kimse başkası adına işlem yapamaz
+   - Kartları saklar; kullanıcı adı ve net fotoğrafı SADECE kartı açan (hak harcayan) kişiye gönderir
+   - Telegram Yıldızı ile ödeme alır (hak sadece Telegram "ödeme tamamlandı" bildirimi gelince eklenir)
+   - Davetleri sayar (davet edilen 7 gün içinde 2 gün açıp toplam 30 dk çalışırsa geçerli; her 10 geçerli davete 1 hak)
+   - Bildirimleri yöneticiye (ADMIN_ID) iletir; yönetici kartı kaldırabilir / kullanıcıyı engelleyebilir
+   Ortam değişkenleri (wrangler.toml / secret): BOT_TOKEN (gizli), WEBHOOK_SECRET (gizli), ADMIN_ID, STAR_PRICE,
+   ALLOWED_ORIGINS, APP_LINK, TG_API (test için) */
+import DATA from "../buddy-data.json";
+
+const KPSS = new Map(DATA.kpss);
+const SLOTS = new Map(DATA.slots);
+const CITIES = new Map(DATA.cities.map(c => [c.n, new Set(c.d)]));
+const UNIS = new Set(DATA.unis), BOLUM = new Set(DATA.bolumler), AVATARS = new Set(DATA.avatars), HOURS = new Set(DATA.hours);
+const DAY = 864e5, SKIP_DAYS = 14, REF_WINDOW = 7 * DAY, REF_DAYS = 2, REF_MIN = 30, REF_PER_CREDIT = 10;
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    try {
+      if (req.method === "OPTIONS") return cors(new Response(null, { status: 204 }), req, env);
+      if (url.pathname === "/tg" && req.method === "POST") {
+        // Telegram'a her zaman 200 dön (hata olsa bile) — aksi halde aynı güncelleme tekrar tekrar gelir.
+        // Ödeme kaydı tekrar gelse de bir kez işlenir (charge_id benzersiz).
+        try { return await telegramUpdate(req, env); } catch (e) { console.error("webhook", e); return new Response("ok"); }
+      }
+      if (url.pathname === "/setup") return await setup(url, env);
+      if (url.pathname.startsWith("/api/")) return cors(await api(req, env, url), req, env);
+      return new Response("KPSS & YKS Asistanı Buddy sunucusu çalışıyor.");
+    } catch (e) {
+      console.error(e);
+      return cors(json({ error: "Sunucu hatası, lütfen tekrar dene." }, 500), req, env);
+    }
+  },
+};
+
+/* ---------------- yardımcılar ---------------- */
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+const err = (msg, status = 400, extra = {}) => json({ error: msg, ...extra }, status);
+function cors(res, req, env) {
+  const origin = req.headers.get("origin") || "";
+  const allowed = (env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
+  const h = new Headers(res.headers);
+  if (allowed.includes(origin) || (allowed.includes("*") && origin)) h.set("access-control-allow-origin", origin);   // "*" sadece yerel testte
+  // yerel testte ("*") tarayıcıdan sahte ödeme bildirimi gönderilebilsin; gerçek sunucuda bu başlığa izin yok
+  h.set("access-control-allow-headers", "content-type, x-init-data" + (allowed.includes("*") ? ", x-telegram-bot-api-secret-token" : ""));
+  h.set("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
+  h.set("vary", "origin");
+  return new Response(res.body, { status: res.status, headers: h });
+}
+const enc = (s) => new TextEncoder().encode(s);
+async function hmac(keyBytes, msg) {
+  const k = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc(msg)));
+}
+const hex = (b) => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+function safeEq(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+const trDay = (t = Date.now()) => new Date(t + 3 * 36e5).toISOString().slice(0, 10);   // Türkiye günü (UTC+3)
+const rid = (n = 12) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""); };
+
+// Telegram Mini App imzası (https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
+export async function verifyInitData(initData, token, maxAgeSec = 7 * 86400) {
+  if (!initData || !token) return null;
+  const p = new URLSearchParams(initData), hash = p.get("hash");
+  if (!hash) return null;
+  p.delete("hash");
+  const dcs = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`).join("\n");
+  const secret = await hmac(enc("WebAppData"), token);
+  if (!safeEq(hex(await hmac(secret, dcs)), hash)) return null;
+  const auth = +p.get("auth_date");
+  if (!auth || Date.now() / 1000 - auth > maxAgeSec) return null;
+  let user = null; try { user = JSON.parse(p.get("user") || "null"); } catch (e) {}
+  if (!user || !Number.isSafeInteger(user.id)) return null;
+  return { user, startParam: p.get("start_param") || "" };
+}
+
+// Telegram'a istek: ağ hatasında çökmez, {ok:false} döner (webhook'un tekrar tekrar gelmesini önler)
+async function tg(env, method, body) {
+  const base = env.TG_API || "https://api.telegram.org";
+  try {
+    const r = await fetch(`${base}/bot${env.BOT_TOKEN}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) console.error("telegram", method, j.description);
+    return j;
+  } catch (e) {
+    console.error("telegram ağ hatası", method, String(e));
+    return { ok: false, description: "network" };
+  }
+}
+const send = (env, chat_id, text, extra = {}) => tg(env, "sendMessage", { chat_id, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+const escH = (s) => String(s ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+/* ---------------- kullanıcı ---------------- */
+async function getUser(env, id) { return env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first(); }
+async function ensureUser(env, id, startParam) {
+  let u = await getUser(env, id);
+  if (u) return u;
+  let refBy = null;
+  const m = /^r_([a-z0-9]{6,16})$/.exec(startParam || "");
+  if (m) { const ref = await env.DB.prepare("SELECT id FROM users WHERE ref_code = ?").bind(m[1]).first(); if (ref && ref.id !== id) refBy = ref.id; }
+  await env.DB.prepare("INSERT OR IGNORE INTO users (id, first_seen, ref_by, ref_code) VALUES (?, ?, ?, ?)").bind(id, Date.now(), refBy, rid(8)).run();
+  return getUser(env, id);
+}
+const packCredits = (u) => (u.purchases > 0 ? 2 : 1);   // ilk alım 1 hak, sonrakiler 2 hak (aynı fiyat)
+// Ücretsiz dönem: FREE_MODE="1" iken kart açmak hak harcamaz, kişi başı günde FREE_DAILY kart açılabilir; ödeme kapalıdır
+const isFree = (env) => env.FREE_MODE === "1";
+const freeDaily = (env) => Math.max(1, +env.FREE_DAILY || 3);
+async function freeUsedToday(env, uid) {
+  const start = Date.parse(trDay() + "T00:00:00+03:00");   // Türkiye saatiyle bugünün başı
+  const r = await env.DB.prepare("SELECT COUNT(*) n FROM reveals WHERE viewer = ? AND at >= ?").bind(uid, start).first();
+  return r.n;
+}
+
+/* ---------------- kart doğrulama ---------------- */
+function goalLabel(exam, goal) {
+  if (exam === "kpss") return KPSS.get(goal.k) || "";
+  return goal.u ? `${goal.b} – ${goal.u}` : goal.b;
+}
+const PHONE_LIKE = /(\d[\s.\-()]*){7,}/;
+export function validContact(ctype, raw) {
+  const v = String(raw || "").trim().replace(/^@+/, "");
+  if (PHONE_LIKE.test(v)) return { error: "Telefon numarası yazılamaz. Lütfen kullanıcı adını yaz." };
+  if (ctype === "telegram") return /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(v) ? { v } : { error: "Geçerli bir Telegram kullanıcı adı yaz (5–32 karakter, harf/rakam/_)." };
+  if (ctype === "whatsapp") return /^(?=.*[A-Za-z])[A-Za-z0-9._]{3,35}$/.test(v) ? { v } : { error: "Geçerli bir WhatsApp kullanıcı adı yaz (3–35 karakter, harf/rakam/._)." };
+  return { error: "İletişim türünü seç." };
+}
+// JPEG boyutunu oku (bulanık önizleme gerçekten küçük mü? içine okunur yazı gizlenmesin)
+export function jpegSize(dataUrl) {
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || ""); if (!m) return null;
+  const b = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0));
+  if (b[0] !== 0xFF || b[1] !== 0xD8) return null;
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xFF) { i++; continue; }
+    const mk = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+    if (mk >= 0xC0 && mk <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(mk)) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8], bytes: b.length };
+    i += 2 + len;
+  }
+  return null;
+}
+export function validateCard(body) {
+  const exam = body.exam;
+  if (exam !== "kpss" && exam !== "yks") return { error: "Sınav türü hatalı." };
+  let goal;
+  if (exam === "kpss") { if (!KPSS.has(body.goal?.k)) return { error: "Hedefini listeden seç." }; goal = { k: body.goal.k }; }
+  else {
+    if (!BOLUM.has(body.goal?.b)) return { error: "Bölümünü listeden seç." };
+    if (body.goal.u && !UNIS.has(body.goal.u)) return { error: "Üniversiteyi listeden seç." };
+    goal = { b: body.goal.b, u: body.goal.u || "" };
+  }
+  if (!SLOTS.has(body.slot)) return { error: "Çalışma zamanını seç." };
+  if (!HOURS.has(+body.hours)) return { error: "Günlük çalışma süresini seç." };
+  const c = validContact(body.ctype, body.contact); if (c.error) return c;
+  if (!CITIES.has(body.il) || !CITIES.get(body.il).has(body.ilce)) return { error: "İl ve ilçeni listeden seç." };
+  const avatar = body.avatar || "";
+  if (avatar && !AVATARS.has(avatar)) return { error: "Avatar hatalı." };
+  let photo = null, blur = null;
+  if (body.photo) {
+    const full = jpegSize(body.photo), small = jpegSize(body.photo_blur);
+    if (!full || full.bytes > 160000 || full.w > 800 || full.h > 800) return { error: "Fotoğraf çok büyük ya da hatalı." };
+    if (!small || small.w > 32 || small.h > 32) return { error: "Bulanık önizleme hatalı." };
+    photo = body.photo; blur = body.photo_blur;
+  }
+  const keep = !photo && body.keepPhoto === true;   // düzenlemede mevcut fotoğraf korunuyor
+  if (!photo && !avatar && !keep) return { error: "Bir fotoğraf ya da avatar seç." };
+  if (body.consent !== true) return { error: "Kartını yayınlamak için onay kutusunu işaretle." };
+  return { keep, card: { exam, goal, slot: body.slot, hours: +body.hours, ctype: body.ctype, contact: c.v, il: body.il, ilce: body.ilce, avatar, photo, blur } };
+}
+const publicCard = (r) => ({
+  cid: r.cid, exam: r.exam, goal: goalLabel(r.exam, JSON.parse(r.goal)), slot: SLOTS.get(r.slot) || "", hours: r.hours,
+  ctype: r.ctype, avatar: r.avatar || "", blur: r.photo_blur || null, hasPhoto: !!r.photo,
+});
+const ownCard = (r) => r && ({ ...publicCard(r), goalRaw: JSON.parse(r.goal), slotKey: r.slot, contact: r.contact, il: r.il, ilce: r.ilce,
+  photo: r.photo || null, published: !!r.published, hidden: !!r.hidden });
+
+/* ---------------- API ---------------- */
+async function api(req, env, url) {
+  const auth = await verifyInitData(req.headers.get("x-init-data"), env.BOT_TOKEN);
+  if (!auth) return err("Oturum doğrulanamadı. Uygulamayı Telegram içinden yeniden aç.", 401);
+  const uid = auth.user.id;
+  const user = await ensureUser(env, uid, auth.startParam);
+  if (user.banned) return err("Buddy kullanımın engellendi.", 403, { banned: true });
+  const path = url.pathname.slice(5), method = req.method;
+  const body = method === "POST" ? await req.json().catch(() => ({})) : {};
+  const exam = (method === "GET" ? url.searchParams.get("exam") : body.exam);
+  const now = Date.now();
+
+  if (path === "me" && method === "GET") {
+    const cards = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ?").bind(uid).all();
+    const pending = await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 0 AND first_seen > ?").bind(uid, now - REF_WINDOW).first();
+    const revealed = await env.DB.prepare(
+      "SELECT c.*, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid WHERE r.viewer = ? AND c.hidden = 0 ORDER BY r.at DESC LIMIT 200").bind(uid).all();
+    const byExam = { kpss: null, yks: null };
+    for (const c of cards.results) byExam[c.exam] = ownCard(c);
+    return json({
+      credits: user.credits, purchases: user.purchases, nextPack: packCredits(user), price: +env.STAR_PRICE || 250, priceNote: env.PRICE_NOTE || "",
+      free: isFree(env), freeDaily: freeDaily(env), freeLeft: isFree(env) ? Math.max(0, freeDaily(env) - await freeUsedToday(env, uid)) : 0,
+      termsAccepted: !!user.terms_at,
+      invite: { code: user.ref_code, link: `${env.APP_LINK}?startapp=r_${user.ref_code}`, valid: user.ref_count, pending: pending.n,
+        perCredit: REF_PER_CREDIT, rewarded: user.ref_rewarded },
+      cards: byExam,
+      revealed: revealed.results.map(r => ({ ...publicCard(r), contact: r.contact, at: r.rat })),
+    });
+  }
+
+  if (path === "card" && method === "POST") {
+    const v = validateCard(body); if (v.error) return err(v.error);
+    const c = v.card, ex = await env.DB.prepare("SELECT cid, hidden, photo FROM cards WHERE user_id = ? AND exam = ?").bind(uid, c.exam).first();
+    if (ex?.hidden) return err("Kartın yönetici tarafından kaldırıldı.", 403);
+    if (v.keep && !ex?.photo) return err("Bir fotoğraf ya da avatar seç.");
+    if (ex) {
+      // keep: yeni fotoğraf gönderilmedi, eskisi korunur
+      await env.DB.prepare(`UPDATE cards SET goal=?1, slot=?2, hours=?3, ctype=?4, contact=?5, il=?6, ilce=?7, avatar=?8,
+        photo_blur = CASE WHEN ?9 = 1 THEN photo_blur ELSE ?10 END, photo = CASE WHEN ?9 = 1 THEN photo ELSE ?11 END,
+        published = 1, updated = ?12 WHERE cid = ?13`)
+        .bind(JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, v.keep ? 1 : 0, c.blur, c.photo, now, ex.cid).run();
+    } else {
+      await env.DB.prepare(`INSERT INTO cards (cid, user_id, exam, goal, slot, hours, ctype, contact, il, ilce, avatar, photo_blur, photo, published, created, updated)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+        .bind(rid(12), uid, c.exam, JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, c.blur, c.photo, now, now).run();
+    }
+    const row = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ? AND exam = ?").bind(uid, c.exam).first();
+    return json({ card: ownCard(row) });
+  }
+  if (path === "card/publish" && method === "POST") {
+    await env.DB.prepare("UPDATE cards SET published = ?, updated = ? WHERE user_id = ? AND exam = ?").bind(body.published ? 1 : 0, now, uid, exam).run();
+    return json({ ok: true });
+  }
+  if (path === "card/delete" && method === "POST") {
+    await env.DB.prepare("DELETE FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).run();
+    return json({ ok: true });
+  }
+
+  if (path === "cards" && method === "GET") {
+    if (exam !== "kpss" && exam !== "yks") return err("Sınav türü hatalı.");
+    const mine = await env.DB.prepare("SELECT il, ilce, published FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).first();
+    if (!mine) return err("Kartlara bakmak için önce kendi kartını oluştur.", 409, { needCard: true });
+    const rows = await env.DB.prepare(`
+      SELECT c.* FROM cards c
+      JOIN users u ON u.id = c.user_id
+      WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND c.user_id <> ?2
+        AND c.cid NOT IN (SELECT cid FROM reveals WHERE viewer = ?2)
+        AND c.cid NOT IN (SELECT cid FROM skips WHERE viewer = ?2 AND at > ?3)
+        AND c.user_id NOT IN (SELECT b FROM blocks WHERE a = ?2)
+        AND c.user_id NOT IN (SELECT a FROM blocks WHERE b = ?2)
+      ORDER BY (c.il = ?4 AND c.ilce = ?5) DESC, (c.il = ?4) DESC, random()
+      LIMIT 20`).bind(exam, uid, now - SKIP_DAYS * DAY, mine.il, mine.ilce).all();
+    const skipped = await env.DB.prepare(`SELECT COUNT(*) n FROM skips s JOIN cards c ON c.cid = s.cid WHERE s.viewer = ? AND c.exam = ? AND s.at > ?`)
+      .bind(uid, exam, now - SKIP_DAYS * DAY).first();
+    return json({ cards: rows.results.map(publicCard), skipped: skipped.n });
+  }
+  if (path === "skip" && method === "POST") {
+    if (!/^[a-z0-9]{12}$/.test(body.cid || "")) return err("Kart bulunamadı.", 404);
+    await env.DB.prepare("INSERT OR REPLACE INTO skips (viewer, cid, at) VALUES (?, ?, ?)").bind(uid, body.cid, now).run();
+    return json({ ok: true });
+  }
+  if (path === "skips/reset" && method === "POST") {
+    await env.DB.prepare("DELETE FROM skips WHERE viewer = ? AND cid IN (SELECT cid FROM cards WHERE exam = ?)").bind(uid, exam).run();
+    return json({ ok: true });
+  }
+
+  if (path === "reveal" && method === "POST") {
+    const card = await env.DB.prepare(`SELECT c.* FROM cards c JOIN users u ON u.id = c.user_id
+      WHERE c.cid = ? AND c.hidden = 0 AND c.published = 1 AND u.banned = 0`).bind(body.cid || "").first();
+    if (!card) return err("Bu kart artık yayında değil.", 404);
+    if (card.user_id === uid) return err("Kendi kartını açamazsın.");
+    const blocked = await env.DB.prepare("SELECT 1 FROM blocks WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)").bind(uid, card.user_id).first();
+    if (blocked) return err("Bu kart artık yayında değil.", 404);
+    const already = await env.DB.prepare("SELECT 1 FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
+    if (!already && isFree(env)) {
+      // ücretsiz dönem: günlük sınır (aynı anda gelen isteklerde sınır aşılmasın diye sayım ve kayıt tek işlemde)
+      const start = Date.parse(trDay() + "T00:00:00+03:00");
+      const res = await env.DB.prepare(`INSERT INTO reveals (viewer, cid, at) SELECT ?1, ?2, ?3
+        WHERE (SELECT COUNT(*) FROM reveals WHERE viewer = ?1 AND at >= ?4) < ?5`).bind(uid, card.cid, now, start, freeDaily(env)).run();
+      if (!res.meta.changes) return err(`Bugünkü ${freeDaily(env)} ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙`, 429, { dailyLimit: true });
+      const left = Math.max(0, freeDaily(env) - await freeUsedToday(env, uid));
+      return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: user.credits, freeLeft: left });
+    }
+    if (!already) {
+      // hak düşme ve açma kaydı tek işlemde: hak yoksa hiçbir şey olmaz
+      const res = await env.DB.batch([
+        env.DB.prepare("UPDATE users SET credits = credits - 1 WHERE id = ? AND credits > 0").bind(uid),
+        env.DB.prepare("INSERT INTO reveals (viewer, cid, at) SELECT ?1, ?2, ?3 WHERE changes() > 0").bind(uid, card.cid, now),
+      ]);
+      if (!res[0].meta.changes) return err("Kart açma hakkın kalmadı.", 402, { needCredits: true });
+    }
+    const u2 = await getUser(env, uid);
+    return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: u2.credits });
+  }
+  if (path === "revealed" && method === "GET") {
+    const cid = url.searchParams.get("cid") || "";
+    const row = await env.DB.prepare("SELECT c.* FROM reveals r JOIN cards c ON c.cid = r.cid WHERE r.viewer = ? AND r.cid = ? AND c.hidden = 0").bind(uid, cid).first();
+    if (!row) return err("Kart bulunamadı.", 404);
+    return json({ card: { ...publicCard(row), contact: row.contact, photo: row.photo || null } });
+  }
+
+  if (path === "report" && method === "POST") {
+    const card = await env.DB.prepare("SELECT * FROM cards WHERE cid = ?").bind(body.cid || "").first();
+    if (!card) return err("Kart bulunamadı.", 404);
+    if (card.user_id === uid) return err("Kendi kartını bildiremezsin.");
+    const reason = String(body.reason || "").slice(0, 60);
+    const recent = await env.DB.prepare("SELECT COUNT(*) n FROM reports WHERE reporter = ? AND at > ?").bind(uid, now - DAY).first();
+    if (recent.n >= 10) return err("Bugün çok fazla bildirim gönderdin.", 429);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO reports (reporter, cid, owner, reason, at) VALUES (?, ?, ?, ?, ?)").bind(uid, card.cid, card.user_id, reason, now),
+      env.DB.prepare("INSERT OR IGNORE INTO blocks (a, b) VALUES (?, ?)").bind(uid, card.user_id),
+    ]);
+    if (env.ADMIN_ID) {
+      const cnt = await env.DB.prepare("SELECT COUNT(*) n FROM reports WHERE owner = ?").bind(card.user_id).first();
+      const pc = publicCard(card);
+      await send(env, env.ADMIN_ID,
+        `⚑ <b>Buddy bildirimi</b>\nSebep: ${escH(reason || "-")}\nKart: ${escH(card.exam.toUpperCase())} · ${escH(pc.goal)}\n` +
+        `İletişim: ${escH(card.ctype)} ${escH(card.contact)}\nBu kullanıcı hakkında toplam bildirim: ${cnt.n}`,
+        { reply_markup: { inline_keyboard: [[{ text: "Kartı kaldır", callback_data: `hide:${card.cid}` }, { text: "Kullanıcıyı engelle", callback_data: `ban:${card.cid}` }]] } });
+      if (card.photo) await sendPhotoData(env, env.ADMIN_ID, card.photo, "Bildirilen kartın fotoğrafı");
+    }
+    return json({ ok: true });
+  }
+
+  if (path === "invoice" && method === "POST") {
+    if (isFree(env)) return err("Buddy şu an ücretsiz, satın alma kapalı.", 403, { free: true });
+    if (!user.terms_at) {
+      if (body.terms !== true) return err("Satın almadan önce kullanım koşullarını kabul etmelisin.", 409, { needTerms: true });
+      await env.DB.prepare("UPDATE users SET terms_at = ? WHERE id = ?").bind(now, uid).run();
+    }
+    const n = packCredits(user), price = +env.STAR_PRICE || 250;
+    const r = await tg(env, "createInvoiceLink", {
+      title: "Buddy kart açma hakkı",
+      description: n === 1 ? "1 kart açma hakkı (ilk alım). Sonraki alımlarında aynı fiyata 2 hak." : "2 kart açma hakkı",
+      payload: `b:${uid}:${now}`, provider_token: "", currency: "XTR", prices: [{ label: `${n} hak`, amount: price }],
+    });
+    if (!r.ok) return err("Ödeme bağlantısı oluşturulamadı, biraz sonra tekrar dene.", 502);
+    return json({ link: r.result, credits: n, price });
+  }
+
+  if (path === "ping" && method === "POST") {
+    const minutes = Math.max(0, Math.min(1440, Math.floor(+body.minutes || 0)));
+    const day = trDay();
+    await env.DB.prepare("INSERT INTO activity (user_id, day, minutes) VALUES (?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET minutes = MAX(minutes, excluded.minutes)")
+      .bind(uid, day, minutes).run();
+    await checkReferral(env, user);
+    return json({ ok: true });
+  }
+
+  return err("Bulunamadı.", 404);
+}
+
+// davet edilen kişi şartı sağladı mı? (7 gün içinde en az 2 farklı gün ve toplam 30 dk)
+async function checkReferral(env, user) {
+  if (!user.ref_by || user.ref_ok || Date.now() - user.first_seen > REF_WINDOW) return;
+  const a = await env.DB.prepare("SELECT COUNT(*) days, COALESCE(SUM(minutes), 0) mins FROM activity WHERE user_id = ? AND day >= ?")
+    .bind(user.id, trDay(user.first_seen)).first();
+  if (a.days < REF_DAYS || a.mins < REF_MIN) return;
+  const upd = await env.DB.prepare("UPDATE users SET ref_ok = 1 WHERE id = ? AND ref_ok = 0").bind(user.id).run();
+  if (!upd.meta.changes) return;
+  await env.DB.prepare("UPDATE users SET ref_count = ref_count + 1 WHERE id = ?").bind(user.ref_by).run();
+  const ref = await getUser(env, user.ref_by);
+  const earned = Math.floor(ref.ref_count / REF_PER_CREDIT) - ref.ref_rewarded;
+  if (earned > 0) {
+    await env.DB.prepare("UPDATE users SET credits = credits + ?1, ref_rewarded = ref_rewarded + ?1 WHERE id = ?2").bind(earned, ref.id).run();
+    await send(env, ref.id, `🎉 ${REF_PER_CREDIT} arkadaşın uygulamayı kullanmaya başladı. <b>${earned} Buddy kart açma hakkı</b> kazandın!`);
+  }
+}
+
+async function sendPhotoData(env, chat_id, dataUrl, caption) {
+  try {
+    const b64 = dataUrl.split(",")[1], bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const fd = new FormData();
+    fd.append("chat_id", String(chat_id)); fd.append("caption", caption);
+    fd.append("photo", new Blob([bytes], { type: "image/jpeg" }), "kart.jpg");
+    await fetch(`${env.TG_API || "https://api.telegram.org"}/bot${env.BOT_TOKEN}/sendPhoto`, { method: "POST", body: fd });
+  } catch (e) { console.error("sendPhoto", e); }
+}
+
+/* ---------------- Telegram güncellemeleri (webhook) ---------------- */
+const TERMS = `<b>KPSS & YKS Asistanı — Buddy Kullanım Koşulları</b>
+
+1. Buddy, aynı sınava hazırlananların birbirini bulmasını sağlayan bir çalışma arkadaşı servisidir. Tanışma/flört amaçlı kullanılamaz.
+2. Kart açma hakkı Telegram Yıldızı ile satın alınır. İlk alımda 1 hak, sonraki her alımda aynı fiyata 2 hak verilir. Haklar süresizdir.
+3. Bir kartı açtığında kart sahibinin fotoğrafı netleşir ve iletişim kullanıcı adı görünür; 1 hak düşer. Açılan kartlar "Açtıklarım" bölümünde kalır.
+4. Hak iadesi yapılmaz. Hatalı/çift çekim gibi ödeme sorunlarında /paysupport yazarak bize ulaşabilirsin.
+5. Kartında telefon numarası, adres veya uygunsuz içerik paylaşmak yasaktır. Bildirilen kartlar incelenir; kurallara uymayan kart kaldırılır ve kullanıcı engellenebilir.
+6. Tanımadığın kişilerle kişisel bilgilerini, konumunu ve fotoğraflarını paylaşırken dikkatli ol. Buddy üzerinden kurulan iletişimin sorumluluğu kullanıcılara aittir.
+7. 10 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) durumunda 1 hak kazanırsın.
+8. Telegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları için /paysupport kullan.`;
+
+async function telegramUpdate(req, env) {
+  if (!env.WEBHOOK_SECRET || req.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+  const up = await req.json().catch(() => ({}));
+  const price = +env.STAR_PRICE || 250;
+
+  if (up.pre_checkout_query) {
+    const q = up.pre_checkout_query, m = /^b:(\d+):\d+$/.exec(q.invoice_payload || "");
+    const u = m && +m[1] === q.from.id ? await getUser(env, q.from.id) : null;
+    const ok = !isFree(env) && !!u && !u.banned && q.currency === "XTR" && q.total_amount === price;
+    await tg(env, "answerPreCheckoutQuery", ok ? { pre_checkout_query_id: q.id, ok: true }
+      : { pre_checkout_query_id: q.id, ok: false, error_message: "Ödeme doğrulanamadı. Uygulamadan tekrar dene." });
+    return new Response("ok");
+  }
+
+  const msg = up.message;
+  if (msg?.successful_payment) {
+    const p = msg.successful_payment, uid = msg.from.id;
+    const m = /^b:(\d+):\d+$/.exec(p.invoice_payload || "");
+    if (!m || +m[1] !== uid || p.currency !== "XTR") { console.error("beklenmeyen ödeme", JSON.stringify(p)); return new Response("ok"); }
+    await ensureUser(env, uid, "");
+    const u = await getUser(env, uid), n = packCredits(u);
+    // aynı ödeme iki kez gelse de bir kez işlenir
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO payments (charge_id, user_id, stars, credits, at) VALUES (?, ?, ?, ?, ?)")
+      .bind(p.telegram_payment_charge_id, uid, p.total_amount, n, Date.now()).run();
+    if (ins.meta.changes) {
+      await env.DB.prepare("UPDATE users SET credits = credits + ?, purchases = purchases + 1 WHERE id = ?").bind(n, uid).run();
+      await send(env, uid, `✅ Ödemen alındı. <b>${n} Buddy kart açma hakkı</b> hesabına eklendi. Uygulamaya dönüp kartları açabilirsin.`);
+    }
+    return new Response("ok");
+  }
+
+  if (up.callback_query) {
+    const cq = up.callback_query, data = cq.data || "";
+    if (String(cq.from.id) !== String(env.ADMIN_ID)) { await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Yetkin yok." }); return new Response("ok"); }
+    const [act, cid] = data.split(":");
+    const card = await env.DB.prepare("SELECT * FROM cards WHERE cid = ?").bind(cid || "").first();
+    let text = "Kart bulunamadı.";
+    if (card && act === "hide") { await env.DB.prepare("UPDATE cards SET hidden = 1 WHERE cid = ?").bind(cid).run(); text = "Kart kaldırıldı."; }
+    if (card && act === "ban") {
+      await env.DB.batch([env.DB.prepare("UPDATE users SET banned = 1 WHERE id = ?").bind(card.user_id), env.DB.prepare("UPDATE cards SET hidden = 1 WHERE user_id = ?").bind(card.user_id)]);
+      text = "Kullanıcı engellendi, kartları kaldırıldı.";
+    }
+    await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
+    if (cq.message) await send(env, cq.message.chat.id, "✔️ " + text);
+    return new Response("ok");
+  }
+
+  if (msg?.text && msg.chat?.type === "private") {
+    const [cmd, ...rest] = msg.text.trim().split(/\s+/), arg = rest.join(" "), uid = msg.from.id, isAdmin = String(uid) === String(env.ADMIN_ID);
+    const c = cmd.toLowerCase().replace(/@.*$/, "");
+    if (c === "/start") {
+      await send(env, uid, "📚 <b>KPSS & YKS Asistanı</b>'na hoş geldin!\n\nPuan hesapla, denemelerini takip et, kişisel koçunla plan yap. 💎 Buddy ile çalışma arkadaşı bul.",
+        { reply_markup: { inline_keyboard: [[{ text: "Uygulamayı Aç", web_app: { url: env.WEBAPP_URL } }]] } });
+    } else if (c === "/terms" || c === "/kosullar") {
+      await send(env, uid, (isFree(env) ? `🎁 <b>Buddy şu an ücretsiz:</b> günde ${freeDaily(env)} kart açabilirsin, satın alma kapalı. Ücretli döneme geçildiğinde aşağıdaki koşullar geçerli olur.\n\n` : "") + TERMS);
+    } else if (c === "/support" || c === "/paysupport" || c === "/destek") {
+      if (!arg) await send(env, uid, "🛟 <b>Destek</b>\nSorununu bu komutla birlikte yaz, örnek:\n<code>/paysupport Ödeme yaptım ama hak eklenmedi</code>\n\nTelegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları burada çözülür.");
+      else {
+        if (env.ADMIN_ID) await send(env, env.ADMIN_ID, `🛟 <b>Destek talebi</b> (${escH(c)})\nKullanıcı: <code>${uid}</code>\n${escH(arg).slice(0, 1500)}\n\nCevap: <code>/cevap ${uid} mesaj</code>`);
+        await send(env, uid, "✅ Mesajın iletildi. En kısa sürede bu sohbetten cevap verilecek.");
+      }
+    } else if (c === "/benimid") {
+      await send(env, uid, `Telegram kimliğin: <code>${uid}</code>`);
+    } else if (isAdmin && c === "/cevap") {
+      const [to, ...t] = rest;
+      if (/^\d+$/.test(to || "") && t.length) { await send(env, +to, "🛟 <b>Destek cevabı</b>\n" + escH(t.join(" "))); await send(env, uid, "Gönderildi."); }
+      else await send(env, uid, "Kullanım: /cevap KULLANICI_ID mesaj");
+    } else if (isAdmin && c === "/iade") {
+      const pay = await env.DB.prepare("SELECT * FROM payments WHERE charge_id = ?").bind(arg).first();
+      if (!pay) await send(env, uid, "Ödeme bulunamadı. Kullanım: /iade ODEME_KIMLIGI");
+      else if (pay.refunded) await send(env, uid, "Bu ödeme zaten iade edilmiş.");
+      else {
+        const r = await tg(env, "refundStarPayment", { user_id: pay.user_id, telegram_payment_charge_id: pay.charge_id });
+        if (r.ok) {
+          await env.DB.batch([
+            env.DB.prepare("UPDATE payments SET refunded = 1 WHERE charge_id = ?").bind(pay.charge_id),
+            env.DB.prepare("UPDATE users SET credits = MAX(0, credits - ?) WHERE id = ?").bind(pay.credits, pay.user_id),
+          ]);
+          await send(env, uid, "İade edildi."); await send(env, pay.user_id, "↩️ Ödemen iade edildi.");
+        } else await send(env, uid, "İade başarısız: " + escH(r.description || ""));
+      }
+    } else if (isAdmin && c === "/odemeler") {
+      const rows = await env.DB.prepare("SELECT * FROM payments ORDER BY at DESC LIMIT 15").all();
+      await send(env, uid, rows.results.length ? rows.results.map(p => `${new Date(p.at).toISOString().slice(0, 10)} · ${p.user_id} · ${p.stars}⭐ · ${p.credits} hak${p.refunded ? " (iade)" : ""}\n<code>${escH(p.charge_id)}</code>`).join("\n\n") : "Henüz ödeme yok.");
+    } else if (isAdmin && c === "/istatistik") {
+      const s = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM cards WHERE published=1 AND hidden=0) cards,
+        (SELECT COUNT(*) FROM reveals) reveals, (SELECT COUNT(*) FROM payments WHERE refunded=0) pays, (SELECT COALESCE(SUM(stars),0) FROM payments WHERE refunded=0) stars`).first();
+      await send(env, uid, `📊 Kullanıcı: ${s.users}\nYayındaki kart: ${s.cards}\nAçılan kart: ${s.reveals}\nÖdeme: ${s.pays} (${s.stars}⭐)`);
+    }
+    return new Response("ok");
+  }
+  return new Response("ok");
+}
+
+async function setup(url, env) {
+  if (!env.WEBHOOK_SECRET || url.searchParams.get("key") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+  const hook = await tg(env, "setWebhook", { url: `${url.origin}/tg`, secret_token: env.WEBHOOK_SECRET,
+    allowed_updates: ["message", "pre_checkout_query", "callback_query"], drop_pending_updates: false });
+  const cmds = await tg(env, "setMyCommands", { commands: [
+    { command: "start", description: "Uygulamayı aç" }, { command: "terms", description: "Kullanım koşulları" },
+    { command: "support", description: "Destek" }, { command: "paysupport", description: "Ödeme desteği" } ] });
+  return json({ webhook: hook.ok ? "tamam" : hook.description, commands: cmds.ok ? "tamam" : cmds.description });
+}

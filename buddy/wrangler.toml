@@ -1,0 +1,21 @@
+# KPSS & YKS Asistanı — Buddy sunucusu (Cloudflare Workers)
+name = "kpss-buddy"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+ADMIN_ID = ""                                    # yöneticinin Telegram kimliği (/benimid ile öğrenilir)
+STAR_PRICE = "250"                               # bir paketin fiyatı (Telegram Yıldızı)
+PRICE_NOTE = "yaklaşık 200 TL"                   # fiyatın yanında gösterilen not
+FREE_MODE = "1"                                  # "1": ücretsiz dönem (ödeme kapalı). Ödemeyi açmak için "0" yap
+FREE_DAILY = "3"                                 # ücretsiz dönemde kişi başı günlük kart açma sayısı
+ALLOWED_ORIGINS = "https://uqusco.github.io"     # uygulamanın adresi
+APP_LINK = "https://t.me/sayacpuanbot/kpss"      # davet linkinin başı
+WEBAPP_URL = "https://uqusco.github.io/kpss-app/"
+
+# Gizli değerler (dosyaya YAZILMAZ): BOT_TOKEN, WEBHOOK_SECRET → `wrangler secret put` ile girilir
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kpss-buddy"
+database_id = "86582a43-e949-4871-9ada-1e327dd427f8"
