@@ -49,3 +49,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS reports_once ON reports (reporter, cid);
 CREATE TABLE IF NOT EXISTS support (user_id INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS support_user ON support (user_id, at);
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);   -- admin_chat: yönetici grubu, admin_code: bir kerelik bağlama kodu
+CREATE INDEX IF NOT EXISTS users_ref ON users (ref_by, ref_ok, first_seen);   -- davet sayımı
+CREATE INDEX IF NOT EXISTS blocks_b ON blocks (b, a);                       -- "beni engelleyenler"
+CREATE INDEX IF NOT EXISTS reports_owner ON reports (owner);                -- yöneticiye bildirim sayısı

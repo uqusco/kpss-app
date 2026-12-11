@@ -24,3 +24,16 @@ crons = ["*/5 * * * *"]
 binding = "DB"
 database_name = "kpss-buddy"
 database_id = "86582a43-e949-4871-9ada-1e327dd427f8"
+
+# istek sınırı: kişi başı dakikada 120, IP başı dakikada 300 istek (kötüye kullanımda D1 kotası tükenmesin)
+[[unsafe.bindings]]
+name = "RL_USER"
+type = "ratelimit"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }
+
+[[unsafe.bindings]]
+name = "RL_IP"
+type = "ratelimit"
+namespace_id = "1002"
+simple = { limit = 300, period = 60 }

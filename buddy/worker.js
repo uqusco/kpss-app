@@ -66,7 +66,7 @@ export default {
         // Ödeme kaydı tekrar gelse de bir kez işlenir (charge_id benzersiz).
         try { return await telegramUpdate(req, env); } catch (e) { console.error("webhook", e); return new Response("ok"); }
       }
-      if (url.pathname === "/setup") return await setup(url, env);
+      if (url.pathname === "/setup") return await setup(req, url, env);
       if (url.pathname.startsWith("/api/")) return cors(await api(req, env, url, ctx), req, env);
       return new Response("KPSS & YKS Asistanı Buddy sunucusu çalışıyor.");
     } catch (e) {
@@ -271,15 +271,29 @@ const ownCard = (r) => r && ({ ...publicCard(r), goalRaw: JSON.parse(r.goal), sl
   photo: r.photo || null, published: !!r.published, hidden: !!r.hidden });
 
 /* ---------------- API ---------------- */
+// Cloudflare istek sınırı (wrangler.toml: RL_IP, RL_USER). Hata olursa ya da tanımlı değilse isteği engellemez
+async function allowed(binding, key) {
+  if (!binding?.limit) return true;
+  try { return (await binding.limit({ key })).success !== false; } catch (e) { return true; }
+}
+const SLOW = "Çok hızlı işlem yapıyorsun. Birkaç saniye bekleyip tekrar dene.";
+
 async function api(req, env, url, ctx) {
   // arka plan işi: cevabı bekletmez (ör. kart sahibine Telegram bildirimi); test ortamında ctx yoksa beklenir
   const later = (p) => ctx?.waitUntil ? ctx.waitUntil(p) : p;
+  if (!(await allowed(env.RL_IP, "ip:" + (req.headers.get("cf-connecting-ip") || "?")))) return err(SLOW, 429, { slow: true });
   const auth = await verifyInitData(req.headers.get("x-init-data"), env.BOT_TOKEN);
   if (!auth) return err("Oturum doğrulanamadı. Uygulamayı Telegram içinden yeniden aç.", 401);
   const uid = auth.user.id;
+  if (!(await allowed(env.RL_USER, "u:" + uid))) return err(SLOW, 429, { slow: true });
   const user = await ensureUser(env, uid, auth.startParam);
-  if (user.banned) return err("Buddy kullanımın engellendi.", 403, { banned: true });
   const path = url.pathname.slice(5), method = req.method;
+  // engellenen kişi Buddy'yi kullanamaz ama kendi kartlarını (kişisel verisini) silebilir
+  if (user.banned && path === "card/delete" && method === "POST") {
+    await env.DB.prepare("DELETE FROM cards WHERE user_id = ?").bind(uid).run();
+    return json({ ok: true });
+  }
+  if (user.banned) return err("Buddy kullanımın engellendi.", 403, { banned: true });
   const body = method === "POST" ? await req.json().catch(() => ({})) : {};
   const exam = (method === "GET" ? url.searchParams.get("exam") : body.exam);
   const now = Date.now();
@@ -302,7 +316,7 @@ async function api(req, env, url, ctx) {
       gender: user.gender || null, gpref: user.gpref || "all",
       prelaunch: preLaunch(env, now), launchAt: launchAt(env) || null,
       // lansman dönemi için: sınav başına kaç kart oluşturuldu (sadece sayı, kimin olduğu değil)
-      cardCounts: Object.fromEntries((await env.DB.prepare("SELECT exam, COUNT(*) n FROM cards WHERE published = 1 AND hidden = 0 GROUP BY exam").all())
+      cardCounts: !preLaunch(env, now) ? {} : Object.fromEntries((await env.DB.prepare("SELECT exam, COUNT(*) n FROM cards WHERE published = 1 AND hidden = 0 GROUP BY exam").all())
         .results.map(r => [r.exam, r.n])),
       invite: { code: user.ref_code, link: `${env.APP_LINK}?startapp=r_${user.ref_code}`, valid: user.ref_count, pending: pending.n,
         perCredit: REF_PER_CREDIT, rewarded: user.ref_rewarded },
@@ -338,15 +352,16 @@ async function api(req, env, url, ctx) {
         published = 1, updated = ?12, gender = ?14 WHERE cid = ?13`)
         .bind(JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, v.keep ? 1 : 0, c.blur, c.photo, now, ex.cid, c.gender).run();
     } else {
-      await env.DB.prepare(`INSERT INTO cards (cid, user_id, exam, goal, slot, hours, ctype, contact, il, ilce, avatar, photo_blur, photo, published, created, updated, gender)
+      const ins = await env.DB.prepare(`INSERT OR IGNORE INTO cards (cid, user_id, exam, goal, slot, hours, ctype, contact, il, ilce, avatar, photo_blur, photo, published, created, updated, gender)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
         .bind(rid(12), uid, c.exam, JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, c.blur, c.photo, now, now, c.gender).run();
+      if (!ins.meta.changes) return err("Kartın zaten kaydedildi. Sayfayı yenileyip tekrar dene.", 409);   // aynı anda gelen ikinci istek
     }
     const row = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ? AND exam = ?").bind(uid, c.exam).first();
     return json({ card: ownCard(row) });
   }
   if (path === "card/publish" && method === "POST") {
-    await env.DB.prepare("UPDATE cards SET published = ?, updated = ? WHERE user_id = ? AND exam = ?").bind(body.published ? 1 : 0, now, uid, exam).run();
+    await env.DB.prepare("UPDATE cards SET published = ?1, updated = ?2 WHERE user_id = ?3 AND exam = ?4 AND published <> ?1").bind(body.published ? 1 : 0, now, uid, exam).run();
     return json({ ok: true });
   }
   if (path === "card/delete" && method === "POST") {
@@ -476,7 +491,8 @@ async function api(req, env, url, ctx) {
     if (recent.n >= 10) return err("Bugün çok fazla bildirim gönderdin.", 429);
     // aynı kişi aynı kartı bir kez bildirebilir (tekrar bildirmek sayıyı şişirmez, yöneticiye tekrar gitmez)
     const res = await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO reports (reporter, cid, owner, reason, at) VALUES (?, ?, ?, ?, ?)").bind(uid, card.cid, card.user_id, reason, now),
+      env.DB.prepare(`INSERT OR IGNORE INTO reports (reporter, cid, owner, reason, at) SELECT ?1, ?2, ?3, ?4, ?5
+        WHERE (SELECT COUNT(*) FROM reports WHERE reporter = ?1 AND at > ?6) < 10`).bind(uid, card.cid, card.user_id, reason, now, now - DAY),
       env.DB.prepare("INSERT OR IGNORE INTO blocks (a, b) VALUES (?, ?)").bind(uid, card.user_id),
     ]);
     const ad = await adminChat(env);
@@ -516,7 +532,8 @@ async function api(req, env, url, ctx) {
     await env.DB.prepare(`INSERT INTO activity (user_id, day, minutes, first_at) VALUES (?1, ?2, 0, ?4)
       ON CONFLICT(user_id, day) DO UPDATE SET
         first_at = COALESCE(first_at, ?4),
-        minutes = MAX(minutes, MIN(?3, CAST((?4 - COALESCE(first_at, ?4)) / 60000 AS INTEGER)))`)
+        minutes = MAX(minutes, MIN(?3, CAST((?4 - COALESCE(first_at, ?4)) / 60000 AS INTEGER)))
+      WHERE activity.first_at IS NULL OR MIN(?3, CAST((?4 - activity.first_at) / 60000 AS INTEGER)) > activity.minutes`)
       .bind(uid, day, claimed, now).run();
     await checkReferral(env, user);
     return json({ ok: true });
@@ -717,8 +734,10 @@ async function telegramUpdate(req, env) {
   return new Response("ok");
 }
 
-async function setup(url, env) {
-  if (!env.WEBHOOK_SECRET || url.searchParams.get("key") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+// kurulum: curl -X POST -H "x-setup-key: <WEBHOOK_SECRET>" https://.../setup  (anahtar adreste görünmesin)
+async function setup(req, url, env) {
+  const key = req.headers.get("x-setup-key") || "";
+  if (req.method !== "POST" || !env.WEBHOOK_SECRET || !safeEq(key, env.WEBHOOK_SECRET)) return new Response("forbidden", { status: 403 });
   const hook = await tg(env, "setWebhook", { url: `${url.origin}/tg`, secret_token: env.WEBHOOK_SECRET,
     allowed_updates: ["message", "pre_checkout_query", "callback_query"], drop_pending_updates: false });
   const cmds = await tg(env, "setMyCommands", { commands: [
