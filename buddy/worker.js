@@ -201,6 +201,7 @@ async function api(req, env, url) {
       credits: user.credits, purchases: user.purchases, nextPack: packCredits(user), price: +env.STAR_PRICE || 250, priceNote: env.PRICE_NOTE || "",
       free: isFree(env), freeDaily: freeDaily(env), freeLeft: isFree(env) ? Math.max(0, freeDaily(env) - await freeUsedToday(env, uid)) : 0,
       termsAccepted: !!user.terms_at,
+      loc: user.loc ? { il: user.loc.split("|")[0], ilce: user.loc.split("|")[1] } : null,   // kişinin KENDİ konumu (yeni kart formu için)
       invite: { code: user.ref_code, link: `${env.APP_LINK}?startapp=r_${user.ref_code}`, valid: user.ref_count, pending: pending.n,
         perCredit: REF_PER_CREDIT, rewarded: user.ref_rewarded },
       cards: byExam,

@@ -139,7 +139,8 @@ th{color:var(--hint);font-weight:500}
 #buddyView{padding:4px 12px 24px}
 .bhead{display:flex;gap:8px;align-items:center;margin-top:6px}
 .bhead .seg{flex:1}
-.bcredit{cursor:pointer;font-size:13px;padding:6px 10px;color:var(--text);background:var(--bg);white-space:nowrap}
+.bcredit{cursor:pointer;font-size:min(13px,3.4vw);padding:6px 8px;color:var(--text);background:var(--bg);white-space:nowrap}
+#bExamSeg button{white-space:nowrap;font-size:min(13px,3.4vw);padding:8px 2px;min-width:0}
 .bsub{margin:10px 0 4px;background:var(--bg)}
 .bsub button{font-size:min(13px,3.4vw);padding:8px 2px;white-space:nowrap}
 .bcard{position:relative;margin:12px 0;border-radius:22px;overflow:hidden;background:var(--bg);box-shadow:0 6px 24px rgba(0,0,0,.12);touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .25s ease,opacity .25s ease}
@@ -157,11 +158,12 @@ th{color:var(--hint);font-weight:500}
 .bstamp{position:absolute;top:18px;padding:6px 14px;border:3px solid;border-radius:10px;font-weight:900;font-size:20px;opacity:0;transform:rotate(-12deg);z-index:2}
 .bstamp.skip{right:16px;color:#e5484d;border-color:#e5484d}
 .bstamp.open{left:16px;color:#30a46c;border-color:#30a46c;transform:rotate(12deg)}
-.breport{position:absolute;top:10px;right:10px;z-index:3;background:rgba(0,0,0,.45);color:#fff;border-radius:99px;padding:6px 10px;font-size:12px;font-weight:600}
+.breport{position:absolute;top:10px;right:10px;z-index:3;background:rgba(0,0,0,.5);color:#fff;border-radius:99px;padding:8px 14px;min-height:36px;font-size:13px;font-weight:600}
 .bform label.lbl{margin:12px 0 4px;font-size:13px;color:var(--text);font-weight:600}
 .bform .hint{font-size:12px;color:var(--hint);margin-top:4px}
 .bform .err{font-size:12px;color:var(--danger);margin-top:4px}
-.avgrid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.avgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px}   /* dar ekranda alt satıra geçer */
+.avgrid button{min-height:40px}
 .avgrid button{background:var(--bg2);font-size:22px;padding:6px 0}
 .avgrid button.on{outline:2px solid var(--accent);background:var(--bg)}
 .bopened{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.15)}
@@ -171,6 +173,7 @@ th{color:var(--hint);font-weight:500}
 .bov{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.6);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
 .bov .box{background:var(--bg);border-radius:20px;width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;margin:auto}
 .bcontact{background:var(--bg2);border-radius:14px;padding:12px;margin-top:12px;font-size:15px;overflow-wrap:anywhere}
+.bcontact button{overflow-wrap:normal;word-break:normal;padding:11px 6px}   /* "Telegram'da yaz" kelime ortasından bölünmesin */
 .bcontact b{font-size:18px}
 .bbig{font-size:40px;font-weight:800;text-align:center}
 .bprice{background:linear-gradient(135deg,rgba(123,92,255,.15),rgba(36,129,204,.15));border-radius:16px;padding:16px;text-align:center}
@@ -575,19 +578,19 @@ const hapticOk = () => { try { if (can("6.1")) tg.HapticFeedback.notificationOcc
 const popupQ = []; let popupOpen = false;
 function popupNext(){
   if (popupOpen || !popupQ.length) return;
-  const [kind, text, cb] = popupQ.shift();
+  const [kind, text, cb, onCancel] = popupQ.shift();
   try {
     if (can("6.2")) {
       popupOpen = true;
-      const done = (ok) => { popupOpen = false; if (kind === "ask" && ok) cb(); setTimeout(popupNext, 0); };
+      const done = (ok) => { popupOpen = false; if (kind === "ask") (ok ? cb : onCancel || (() => {}))(); setTimeout(popupNext, 0); };
       return kind === "ask" ? tg.showConfirm(text, done) : tg.showAlert(text, () => done(true));
     }
   } catch(e){ popupOpen = false; }
-  if (kind === "ask") { if (confirm(text)) cb(); } else alert(text);
+  if (kind === "ask") { if (confirm(text)) cb(); else if (onCancel) onCancel(); } else alert(text);
   setTimeout(popupNext, 0);
 }
 const say = (m) => { popupQ.push(["say", m]); popupNext(); };
-const ask = (q, cb) => { popupQ.push(["ask", q, cb]); popupNext(); };
+const ask = (q, cb, onCancel) => { popupQ.push(["ask", q, cb, onCancel]); popupNext(); };   // onCancel: "Vazgeç" seçilirse
 // t.me linkleri: Telegram 7.0 öncesinde openTelegramLink uygulamayı kapatır (çalışan Pomodoro kaybolur) → tarayıcı ile aç
 const openTg = (url) => {
   try { if (can("7.0")) return tg.openTelegramLink(url); if (inTG) return tg.openLink(url); } catch(e){}
@@ -1593,7 +1596,8 @@ initAll();
    Kartlar sunucuda; kullanıcı adı ve net fotoğraf sadece kart açılınca (1 hak) sunucudan gelir.
    ===================================================================== */
 var buddyOpen = false, BD = null;                       // var: ilk çizimde (bu satırdan önce) de okunabilsin. BD: buddy-data.json
-const B = { view: "browse", me: null, deck: [], skipped: 0, loading: false, form: null, err: "" };
+// gen: her sekme/sınav değişiminde artar → geç gelen cevaplar eski ekranın üstüne çizilmez
+const B = { view: "browse", me: null, deck: [], skipped: 0, loading: false, form: null, err: "", gen: 0, busy: false, skippedIds: new Set() };
 const bReady = () => inTG && !!CONFIG.API;
 async function bapi(path, body, method){
   let r;
@@ -1626,9 +1630,9 @@ function closeBuddy(){
 document.querySelectorAll("#bSub button").forEach(b => b.onclick = () => bGo(b.dataset.v));
 document.querySelectorAll("#bExamSeg button").forEach(b => b.onclick = () => {
   if (b.dataset.e === mode) return;
-  mode = b.dataset.e; store.set("mode", mode); haptic(); B.deck = []; B.form = null; renderMode();
+  mode = b.dataset.e; store.set("mode", mode); haptic(); B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; renderMode();
 });
-function bGo(v){ B.view = v; B.err = ""; haptic(); window.scrollTo(0, 0); renderBuddyView(v === "browse" && !B.deck.length); }
+function bGo(v){ B.view = v; B.err = ""; B.gen++; haptic(); window.scrollTo(0, 0); renderBuddyView(v === "browse" && !B.deck.length); }
 const bExamName = () => mode.toUpperCase();
 const bMine = () => B.me?.cards?.[mode] || null;
 
@@ -1641,10 +1645,16 @@ async function renderBuddyView(refresh){
     return;
   }
   bNotice.style.display = "none"; bApp.style.display = "block";
+  // sunucu cevap verene kadar en son bilinen moda (ücretsiz/ücretli) göre etiketler
+  const lastFree = store.get("bfree", true);
+  bSub.querySelector('[data-v="shop"]').textContent = (B.me ? B.me.free : lastFree) ? "🎁 Davet" : "💎 Hak";
   if (!B.me || refresh) {
+    if (!B.me) bCredit.textContent = lastFree ? "🎁 …" : "💎 …";
     bBody.innerHTML = `<div class="bempty"><div class="e">⏳</div><p class="muted">Yükleniyor…</p></div>`;
-    try { await loadBD(); B.me = await bapi("me"); }
-    catch(e){ bBody.innerHTML = bErrorBox(e); return; }
+    const g = B.gen;
+    try { await loadBD(); B.me = await bapi("me"); store.set("bfree", !!B.me.free); }
+    catch(e){ if (g === B.gen) bBody.innerHTML = bErrorBox(e); return; }
+    if (g !== B.gen) return;   // bu arada başka sekmeye geçildi; o sekme kendini çizdi
   }
   bCreditText();
   bSub.querySelector('[data-v="shop"]').textContent = B.me.free ? "🎁 Davet" : "💎 Hak";
@@ -1673,10 +1683,14 @@ async function bBrowse(){
     return;
   }
   if (!B.deck.length && !B.loading) {
+    const g = B.gen, ex = mode;
     B.loading = true; bBody.innerHTML = `<div class="bempty"><div class="e">🃏</div><p class="muted">Kartlar geliyor…</p></div>`;
-    try { const r = await bapi("cards?exam=" + mode); B.deck = r.cards; B.skipped = r.skipped; }
-    catch(e){ B.loading = false; bBody.innerHTML = bErrorBox(e); return; }
+    let r;
+    try { r = await bapi("cards?exam=" + ex); }
+    catch(e){ B.loading = false; if (g === B.gen) bBody.innerHTML = bErrorBox(e); return; }
     B.loading = false;
+    if (g !== B.gen || ex !== mode || B.view !== "browse") return;   // geç gelen cevap: kullanıcı başka yere geçti
+    B.deck = r.cards.filter(c => !B.skippedIds.has(c.cid)); B.skipped = r.skipped;
   }
   const c = B.deck[0];
   if (!c) {
@@ -1689,7 +1703,7 @@ async function bBrowse(){
   bBody.innerHTML = `<div class="bcard" id="bTop"><span class="bstamp skip">GEÇ</span><span class="bstamp open">AÇ</span>
       <button class="breport" onclick="bReport('${c.cid}')">⚑ Bildir</button>${bCardHTML(c)}
       <div class="binfo" style="padding-top:0"><div class="bact"><button class="ghost" onclick="bSkip()">✕ Geç</button>
-      <button onclick="bReveal()">💚 Kartı aç · 1 hak</button></div></div></div>
+      <button onclick="bReveal()">💚 Kartı aç</button></div></div></div>
     <p class="muted" style="text-align:center;margin:4px 0">Sola kaydır: geç · sağa kaydır: kartı aç</p>`;
   bSwipe(document.getElementById("bTop"));
 }
@@ -1708,33 +1722,37 @@ function bSwipe(el){
 }
 async function bSkip(){
   const c = B.deck.shift(); if (!c) return;
-  haptic(); bBrowse();
-  try { await bapi("skip", { cid: c.cid }); B.skipped++; } catch(e){}
+  B.skippedIds.add(c.cid); haptic();
+  const save = bapi("skip", { cid: c.cid }).then(() => { B.skipped++; }).catch(() => {});
+  if (!B.deck.length) await save;   // son kartsa: yeni liste istenmeden önce "geçildi" kaydedilsin (kart geri gelmesin)
+  if (B.view === "browse") bBrowse();
 }
-async function bResetSkips(){ try { await bapi("skips/reset", { exam: mode }); } catch(e){ return say(e.message); } B.deck = []; bBrowse(); }
+async function bResetSkips(){ try { await bapi("skips/reset", { exam: mode }); } catch(e){ return say(e.message); } B.skippedIds.clear(); B.deck = []; bBrowse(); }
+const bDrop = (cid) => { B.deck = B.deck.filter(x => x.cid !== cid); };   // kartı kimliğiyle çıkar (sıradaki kart yanlışlıkla gitmesin)
 function bReveal(){
-  const c = B.deck[0]; if (!c) return;
+  const c = B.deck[0]; if (!c || B.busy) return;   // çift dokunuşta ikinci onay açılmaz
   const free = B.me.free;
   if (free && B.me.freeLeft < 1) return say(`Bugünkü ${B.me.freeDaily} ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙`);
   if (!free && B.me.credits < 1) return ask("Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
   const q = free
     ? `Bu kartı açmak istiyor musun? Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür. (Bugün ${B.me.freeLeft} ücretsiz hakkın kaldı)`
     : "Bu kartı açmak için 1 hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür. Devam edilsin mi?";
+  B.busy = true;
   ask(q, async () => {
     try {
       const r = await bapi("reveal", { cid: c.cid });
       B.me.credits = r.credits; if (r.freeLeft !== undefined) B.me.freeLeft = r.freeLeft;
-      B.deck.shift(); hapticOk();
+      bDrop(c.cid); hapticOk();
       B.me.revealed = [{ ...r.card, at: Date.now() }, ...(B.me.revealed || []).filter(x => x.cid !== r.card.cid)];
       bCreditText();
-      bShowContact(r.card); bBrowse();
+      bShowContact(r.card); if (B.view === "browse") bBrowse();
     } catch(e){
       if (e.data?.dailyLimit) { B.me.freeLeft = 0; bCreditText(); return say(e.message); }
       if (e.data?.needCredits) return ask("Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
-      if (e.status === 404) { B.deck.shift(); bBrowse(); }
+      if (e.status === 404) { bDrop(c.cid); if (B.view === "browse") bBrowse(); }
       say(e.message);
-    }
-  });
+    } finally { B.busy = false; }
+  }, () => { B.busy = false; });
 }
 function bContactHTML(c){
   const u = esc(c.contact);
@@ -1763,7 +1781,7 @@ function bReport(cid, fromModal){
   const reasons = ["Uygunsuz fotoğraf", "Rahatsız edici davranış", "Sahte / yanıltıcı kart", "Telefon veya kişisel bilgi paylaşımı", "Diğer"];
   const ov = document.createElement("div"); ov.className = "bov";
   ov.innerHTML = `<div class="box" style="padding:16px"><h2 style="margin:0 0 6px">⚑ Kartı bildir</h2>
-    <p class="muted" style="margin:0 0 10px">Bildirimin yöneticiye iletilir. Bu kişiyle bir daha eşleşmezsin. Hak iadesi yapılmaz.</p>
+    <p class="muted" style="margin:0 0 10px">Bildirimin yöneticiye iletilir. Bu kişiyle bir daha eşleşmezsin. ${B.me?.free ? "Kullandığın günlük hak geri gelmez." : "Hak iadesi yapılmaz."}</p>
     <div class="stack">${reasons.map(r => `<button class="ghost" style="width:100%;text-align:left" data-r="${esc(r)}">${esc(r)}</button>`).join("")}</div>
     <button class="ghost" style="width:100%;margin-top:12px" data-cancel>Vazgeç</button></div>`;
   ov.onclick = async e => {
@@ -1784,14 +1802,17 @@ function bReport(cid, fromModal){
 function bMineView(){
   const mine = bMine();
   if (mine && !B.form) {
+    const status = mine.hidden ? `<b style="color:var(--danger)">Yönetici tarafından kaldırıldı</b>`
+      : `<b style="color:${mine.published ? "var(--ok)" : "var(--danger)"}">${mine.published ? "Yayında" : "Yayında değil"}</b>`;
     bBody.innerHTML = `<div class="card"><h2>👤 ${bExamName()} kartın</h2><p class="muted" style="margin:0 0 4px">Başkaları kartını böyle görüyor:</p>
       <div class="bcard">${bCardHTML({ ...mine, photo: null })}</div>
-      <p class="muted" style="margin:0">Kartın: <b style="color:${mine.published ? "var(--ok)" : "var(--danger)"}">${mine.published ? "Yayında" : "Yayında değil"}</b>
-      ${mine.hidden ? " · <b style='color:var(--danger)'>Yönetici tarafından kaldırıldı</b>" : ""}</p>
+      <p class="muted" style="margin:0">Kartın: ${status}</p>
       <p class="muted" style="margin:6px 0 0">İletişim: ${mine.ctype === "whatsapp" ? "WhatsApp" : "Telegram"} @${esc(mine.contact)} · ${esc(mine.il)} (konumun kimseye gösterilmez)</p>
-      <div class="stack" style="margin-top:12px"><button onclick="bEdit()">✏️ Kartı düzenle</button>
+      ${mine.hidden
+        ? `<p class="muted" style="margin:12px 0 0">Kartın kurallara uymadığı için kaldırıldı ve artık düzenlenemez. Bir yanlışlık olduğunu düşünüyorsan bota /support yazabilirsin.</p>`
+        : `<div class="stack" style="margin-top:12px"><button style="width:100%" onclick="bEdit()">✏️ Kartı düzenle</button>
       <button class="ghost" style="width:100%" onclick="bPublish(${!mine.published})">${mine.published ? "Yayından kaldır" : "Tekrar yayınla"}</button>
-      <button class="ghost" style="width:100%;color:var(--danger)" onclick="bDelete()">Kartı sil</button></div></div>`;
+      <button class="ghost" style="width:100%;color:var(--danger)" onclick="bDelete()">Kartı sil</button></div>`}</div>`;
     return;
   }
   if (!B.form) bEdit(true);
@@ -1799,9 +1820,13 @@ function bMineView(){
 }
 function bEdit(fresh){
   const m = bMine();
+  B.err = "";   // önceki denemeden kalan hata yeni formda görünmesin
+  // yeni kartta il/ilçe ve iletişim, varsa diğer sınavın kartından gelir (konum iki kartta da aynıdır)
+  const other = B.me?.cards?.[mode === "kpss" ? "yks" : "kpss"], loc = B.me?.loc || (other ? { il: other.il, ilce: other.ilce } : null);
   B.form = m ? { goal: { ...m.goalRaw }, slot: m.slotKey, hours: m.hours, ctype: m.ctype, contact: m.contact, il: m.il, ilce: m.ilce,
       avatar: m.avatar, photo: null, photo_blur: null, keepPhoto: !!m.photo, preview: m.photo, consent: true }
-    : { goal: mode === "kpss" ? { k: "" } : { b: "", u: "" }, slot: "", hours: 0, ctype: "telegram", contact: "", il: "", ilce: "",
+    : { goal: mode === "kpss" ? { k: "" } : { b: "", u: "" }, slot: other?.slotKey || "", hours: other?.hours || 0,
+      ctype: other?.ctype || "telegram", contact: other?.contact || "", il: loc?.il || "", ilce: loc?.ilce || "",
       avatar: "", photo: null, photo_blur: null, keepPhoto: false, preview: null, consent: false };
   if (!fresh) bRenderForm();
 }
@@ -1829,17 +1854,18 @@ function bRenderForm(){
     ${goalHTML}
     <label class="lbl">⏰ Ne zaman çalışırsın?</label><div class="seg" id="bSlotSeg">${BD.slots.map(([k, t]) => `<button data-s="${k}" class="${f.slot === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
     <label class="lbl">⌛ Günde kaç saat?</label><select data-f="hours">${bOpt(BD.hours.map(h => [String(h), h >= 10 ? "10+ saat" : h + " saat"]), String(f.hours || ""), "Seç")}</select>
-    <label class="lbl">💬 İletişim</label>
-    <div class="seg" id="bCtSeg"><button data-c="whatsapp" class="${f.ctype === "whatsapp" ? "on" : ""}">WhatsApp kullanıcı adı</button><button data-c="telegram" class="${f.ctype === "telegram" ? "on" : ""}">Telegram kullanıcı adı</button></div>
-    <input data-f="contact" style="margin-top:8px" maxlength="36" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${f.ctype === "whatsapp" ? "WhatsApp kullanıcı adın" : "Telegram kullanıcı adın (örn. kartal_42)"}" value="${esc(f.contact)}">
+    <label class="lbl">💬 İletişim kullanıcı adın</label>
+    <div class="seg" id="bCtSeg"><button data-c="whatsapp" class="${f.ctype === "whatsapp" ? "on" : ""}">WhatsApp</button><button data-c="telegram" class="${f.ctype === "telegram" ? "on" : ""}">Telegram</button></div>
+    <input data-f="contact" style="margin-top:8px" maxlength="36" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${f.ctype === "whatsapp" ? "WhatsApp kullanıcı adın" : "Telegram kullanıcı adın"}" value="${esc(f.contact)}">
     <div class="err" id="bCErr">${esc(cErr)}</div>
     <div class="hint">⚠️ Güvenliğin için telefon numaranı yazma. ${f.ctype === "whatsapp" ? "WhatsApp'ta Ayarlar → Profil kısmından kullanıcı adı oluştur" : "Telegram'da Ayarlar → Kullanıcı adı kısmından kullanıcı adı oluştur"} ve sadece onu yaz. Kullanıcı adın sadece kartını açanlara görünür.</div>
     <label class="lbl">📍 İl ve ilçe</label>
     <div class="grid2"><select data-f="il">${bOpt(cities, f.il, "İl")}</select><select data-f="ilce" ${f.il ? "" : "disabled"}>${bOpt(ilceler, f.ilce, "İlçe")}</select></div>
-    <div class="hint">Sadece sana yakın kişileri önce göstermek için kullanılır, kimseye gösterilmez. Güvenlik için 7 günde bir değiştirilebilir.</div>
+    <div class="hint">Sadece sana yakın kişileri önce göstermek için kullanılır, kimseye gösterilmez. KPSS ve YKS kartında aynıdır; güvenlik için 7 günde bir değiştirilebilir.</div>
     <label class="check" style="margin-top:14px"><input type="checkbox" id="bConsent" ${f.consent ? "checked" : ""}> Kartımı yayınla. Kartımı açanlar fotoğrafımı ve kullanıcı adımı görebilir.</label>
     <div class="err" id="bFormErr">${esc(B.err)}</div>
-    <div class="grid2" style="margin-top:12px">${mine ? `<button class="ghost" onclick="B.form=null;bMineView()">Vazgeç</button>` : "<span></span>"}<button id="bSave" onclick="bSave()">${mine ? "Kaydet" : "Kartımı yayınla"}</button></div></div>`;
+    ${mine ? `<div class="grid2" style="margin-top:12px"><button class="ghost" onclick="B.form=null;B.err='';bMineView()">Vazgeç</button><button id="bSave" onclick="bSave()">Kaydet</button></div>`
+      : `<button id="bSave" style="width:100%;margin-top:12px" onclick="bSave()">Kartımı yayınla</button>`}</div>`;
   bRenderPic();
   bBody.querySelectorAll("[data-f]").forEach(el => el.onchange = el.oninput = () => {
     const k = el.dataset.f;
