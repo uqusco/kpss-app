@@ -197,7 +197,7 @@ th{color:var(--hint);font-weight:500}
   <div class="seg" id="modeSeg">
     <div class="exdd"><button id="examPick" class="on" aria-haspopup="true" aria-expanded="false" onclick="toggleExamMenu(event)">📚 KPSS ▾</button>
       <div id="examMenu" class="exmenu" role="menu">
-        <button data-mode="kpss">📚 KPSS</button><button data-mode="yks">🎓 YKS</button><button data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button><button data-mode="dgs">🪜 DGS <span class="exsub">Dikey Geçiş</span></button>
+        <button data-mode="kpss">📚 KPSS</button><button data-mode="yks">🎓 YKS</button><button data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button><button data-mode="dgs">🪜 DGS <span class="exsub">Dikey Geçiş</span></button><button data-mode="lgs">🎒 LGS <span class="exsub">8. sınıf</span></button>
       </div></div>
     <button data-view="buddy" class="buddybtn">💎 Buddy</button>
   </div>
@@ -644,6 +644,48 @@ const MODES = {
         ["Sözcükte Anlam"],["Cümlede Anlam"],["Paragrafta Anlam"],["Anlatım Bozuklukları"],["Dil Bilgisi"],["Sözel Mantık"]]},
     ],
   },
+
+  /* LGS kapsamındaki merkezî sınav (MEB). Kaynak: MEB 2026 Merkezî Sınav Başvuru ve Uygulama Kılavuzu (9, 10, 11, Tablo-1, Tablo-2)
+     ve MEB'in 2027 sınav tarihi duyurusu. 3 yanlış 1 doğruyu götürür. MSP (100–500) o yılın ortalama/standart sapması ve
+     en küçük/en büyük TASP ile hesaplandığından kesin puan sınavdan önce bilinemez → net gösterilir (netOnly).
+     Buddy'de LGS YOK: kullanıcılar 8. sınıf (reşit olmayan) öğrenciler. */
+  lgs: {
+    title: "🎒 LGS Asistanı",
+    wrongDiv: 3,
+    exams: [
+      { id: "lgs", name: "LGS 2027", date: "2027-06-13T00:00", noTime: true },
+    ],
+    tests: {
+      lgsTur: ["Türkçe", 20, "Türkçe", "SOZ"], lgsInk: ["T.C. İnkılap Tarihi ve Atatürkçülük", 10, "İnkılap", "SOZ"],
+      lgsDin: ["Din Kültürü ve Ahlak Bilgisi", 10, "Din Kültürü", "SOZ"], lgsDil: ["Yabancı Dil", 10, "Yabancı Dil", "SOZ"],
+      lgsMat: ["Matematik", 20, "Matematik", "SAY"], lgsFen: ["Fen Bilimleri", 20, "Fen", "SAY"],
+    },
+    groups: { SOZ: "Sözel (1. oturum)", SAY: "Sayısal (2. oturum)" },
+    types: {
+      LGS: { name: "LGS (90 soru)", netOnly: true, needEachGroup: true,
+             coef: { lgsTur: 1, lgsInk: 1, lgsDin: 1, lgsDil: 1, lgsMat: 1, lgsFen: 1 },
+             // MEB kılavuzu Tablo-2: ağırlık katsayıları
+             weights: { lgsTur: 4, lgsInk: 1, lgsDin: 1, lgsDil: 1, lgsMat: 4, lgsFen: 4 },
+             weightHead: "Katsayı", weightPrefix: "×", weightNote: "Katsayılar MEB 2026 kılavuzu Tablo-2'den. Katsayısı 4 olan derslerdeki her net puana daha çok etki eder.",
+             rule: "Kaydetmek için iki oturumdan da en az bir soru gir." },
+    },
+    defaultType: "LGS",
+    topicsNote: "ℹ️ Konular MEB'in 2026-2027 8. sınıf yıllık planlarındaki ünitelerdir (8. sınıfta bu yıl eski öğretim programı uygulanıyor). Türkçe başlıkları programdaki kazanımlardan özetlenmiştir.",
+    rule: "Kaydetmek için iki oturumdan da en az bir soru gir.",
+    note: "⚠️ 3 yanlış 1 doğruyu götürür. LGS puanı (100–500), o yıl sınava girenlerin ortalama ve standart sapmasına ve en düşük/en yüksek toplam ağırlıklı puanlara göre hesaplandığı için sınavdan önce kesin puan bilinemez; bu yüzden burada netlerini görürsün. Bilgiler MEB'in 2026 kılavuzundandır; 2027 kılavuzu henüz yayımlanmadı.",
+    dists: {
+      "Sözel": { groups: ["SOZ"], foot: "1. oturum (sözel): 50 soru · 75 dakika. MEB 2026 kılavuzu." },
+      "Sayısal": { groups: ["SAY"], foot: "2. oturum (sayısal): 40 soru · 80 dakika. MEB 2026 kılavuzu." },
+    },
+    subjects: [
+      { name:"Türkçe", group:"SOZ", q:20, topics:[["Sözcükte ve bağlamda anlam"], ["Deyim, atasözü ve özdeyişler"], ["Söz sanatları"], ["Metnin konusu, ana fikri, yardımcı fikirler"], ["Çıkarım ve yorum"], ["Anlatım biçimleri ve düşünceyi geliştirme yolları"], ["Metin türleri"], ["Grafik, tablo ve çizelge yorumlama"], ["Fiilimsiler"], ["Cümlenin ögeleri"], ["Fiilde çatı"], ["Cümle türleri"], ["Anlatım bozuklukları"], ["Yazım ve noktalama"]]},
+      { name:"T.C. İnkılap Tarihi ve Atatürkçülük", group:"SOZ", q:10, topics:[["Bir Kahraman Doğuyor"], ["Millî Uyanış: Bağımsızlık Yolunda Atılan Adımlar"], ["Millî Bir Destan: Ya İstiklal Ya Ölüm!"], ["Atatürkçülük ve Çağdaşlaşan Türkiye"], ["Demokratikleşme Çabaları"], ["Atatürk Dönemi Türk Dış Politikası"], ["Atatürk'ün Ölümü ve Sonrası"]]},
+      { name:"Din Kültürü ve Ahlak Bilgisi", group:"SOZ", q:10, topics:[["Kader İnancı"], ["Zekât ve Sadaka"], ["Din ve Hayat"], ["Hz. Muhammed'in Örnekliği"], ["Kur'an-ı Kerim ve Özellikleri"]]},
+      { name:"Yabancı Dil (İngilizce)", group:"SOZ", q:10, topics:[["Friendship"], ["Teen Life"], ["In The Kitchen"], ["On The Phone"], ["The Internet"], ["Adventures"], ["Tourism"], ["Chores"], ["Science"], ["Natural Forces"]]},
+      { name:"Matematik", group:"SAY", q:20, topics:[["Çarpanlar ve Katlar"], ["Üslü İfadeler"], ["Kareköklü İfadeler"], ["Veri Analizi"], ["Basit Olayların Olma Olasılığı"], ["Cebirsel İfadeler ve Özdeşlikler"], ["Doğrusal Denklemler"], ["Eşitsizlikler"], ["Üçgenler"], ["Dönüşüm Geometrisi"], ["Eşlik ve Benzerlik"], ["Geometrik Cisimler"]]},
+      { name:"Fen Bilimleri", group:"SAY", q:20, topics:[["Mevsimler ve İklim"], ["DNA ve Genetik Kod"], ["Basınç"], ["Madde ve Endüstri"], ["Basit Makineler"], ["Enerji Dönüşümleri ve Çevre Bilimi"], ["Elektrik Yükleri ve Elektrik Enerjisi"]]},
+    ],
+  },
 };
 
 const QUOTES = [
@@ -715,11 +757,13 @@ const isDay = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k);
    Birleştirme sıra/tekrar bağımsızdır: cihazlar ne zaman eşitlenirse eşitlensin aynı sonuca varır.
    Saat: zaman = max(cihaz saati, görülen en büyük zaman + 1) — saati geri olan cihazın yeni değişikliği de kazanır. */
 const SYNC = {
-  mode: "reg", exam: "reg", exam_yks: "reg", exam_ags: "reg", exam_dgs: "reg", ptype: "reg", ptype_yks: "reg", ptype_ags: "reg", ptype_dgs: "reg",
-  goal: "reg", goal_yks: "reg", goal_ags: "reg", goal_dgs: "reg", best: "reg", best_yks: "reg", best_ags: "reg", best_dgs: "reg", pomo: "reg",
-  topics: "map", topics_yks: "map", topics_ags: "map", topics_dgs: "map", attempts: "map",
-  plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map",
-  log: "cnt", log_yks: "cnt", log_ags: "cnt", log_dgs: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
+  mode: "reg", exam: "reg", exam_yks: "reg", exam_ags: "reg", exam_dgs: "reg", exam_lgs: "reg",
+  ptype: "reg", ptype_yks: "reg", ptype_ags: "reg", ptype_dgs: "reg", ptype_lgs: "reg",
+  goal: "reg", goal_yks: "reg", goal_ags: "reg", goal_dgs: "reg", goal_lgs: "reg",
+  best: "reg", best_yks: "reg", best_ags: "reg", best_dgs: "reg", best_lgs: "reg", pomo: "reg",
+  topics: "map", topics_yks: "map", topics_ags: "map", topics_dgs: "map", topics_lgs: "map", attempts: "map",
+  plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map", plans_lgs: "map",
+  log: "cnt", log_yks: "cnt", log_ags: "cnt", log_dgs: "cnt", log_lgs: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
 };
 const SYNC_KEYS = Object.keys(SYNC);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch(e){ return null; } };
@@ -771,7 +815,7 @@ const CONV = {
     },
   },
 };
-const conv = (k) => CONV[k.replace(/_(yks|ags|dgs)$/, "")];
+const conv = (k) => CONV[k.replace(/_(yks|ags|dgs|lgs)$/, "")];
 const dayOfItem = (ik) => ik.split("|")[0];
 
 const store = {
@@ -1152,7 +1196,7 @@ function netOf(id){
   let y = num(yr);
   const err = dRaw + y > q;            // doğru tek başına ya da doğru+yanlış soru sayısını aşıyor
   if (d + y > q) y = q - d;
-  return { id, name: M().tests[id][0], q, d, y, b: q-d-y, net: d - y/4, err };
+  return { id, name: M().tests[id][0], q, d, y, b: q-d-y, net: d - y/(M().wrongDiv || 4), err };   // LGS: 3 yanlış 1 doğru
 }
 // testleri bağlı oldukları gruba göre topla (GY = Türkçe + Matematik …); grubu olmayan test kendi başına
 function groupNets(nets){
@@ -1165,7 +1209,10 @@ function scoreFor(typeKey){
   const N = Object.fromEntries(nets.map(n => [n.id, n.net]));
   if (t.netOnly) {   // AGS/ÖABT/DGS: puan sınavdan önce hesaplanamaz, toplam net gösterilir
     const total = nets.reduce((a, n) => a + n.net, 0);
-    const ok = t.minEach ? nets.every(n => n.net >= t.minEach) : total >= 1;   // DGS: her bölümden en az 1 net
+    const grp = (g) => nets.filter(n => M().tests[n.id][3] === g);
+    const ok = t.minEach ? nets.every(n => n.net >= t.minEach)                     // DGS: her bölümden en az 1 net
+      : t.needEachGroup ? Object.keys(M().groups).every(g => grp(g).some(n => n.d + n.y > 0))   // LGS: iki oturumda da cevap
+      : total >= 1;
     return { nets, raw: ok ? total : null };
   }
   let ok;
@@ -1227,9 +1274,10 @@ function calc(){
         + `<br><span class="muted">Önceki yıl DGS ile bir programa yerleştiysen kılavuza göre ÖBP'n 0,45 katsayısıyla çarpılır; bu durumda katkı farklıdır.</span>`;
     }
   } else if (t.weights) {   // AGS: hangi testin puanda ne kadar ağırlığı olduğunu göster (ÖSYM kılavuzu)
-    allScores.innerHTML = `<table><tr><th>Test</th><th style="text-align:right">Net</th><th style="text-align:right">P1 ağırlığı</th></tr>` +
-      nets.map(n => `<tr><td>${esc(M().tests[n.id][2])}</td><td style="text-align:right"><b>${fmt(n.net, 2)}</b></td><td style="text-align:right" class="muted">%${t.weights[n.id]}</td></tr>`).join("") +
-      `</table><p class="muted" style="margin:6px 0 0">Ağırlıklar ÖSYM kılavuzundan. Ağırlığı yüksek testteki her net puana daha çok etki eder.</p>`;
+    // AGS: "P1 ağırlığı %20"; LGS: "Katsayı ×4" (her biri kendi resmî kılavuzundan)
+    allScores.innerHTML = `<table><tr><th>Test</th><th style="text-align:right">Net</th><th style="text-align:right">${t.weightHead || "P1 ağırlığı"}</th></tr>` +
+      nets.map(n => `<tr><td>${esc(M().tests[n.id][2])}</td><td style="text-align:right"><b>${fmt(n.net, 2)}</b></td><td style="text-align:right" class="muted">${t.weightPrefix || "%"}${t.weights[n.id]}</td></tr>`).join("") +
+      `</table><p class="muted" style="margin:6px 0 0">${t.weightNote || "Ağırlıklar ÖSYM kılavuzundan. Ağırlığı yüksek testteki her net puana daha çok etki eder."}</p>`;
   } else allScores.innerHTML = "";
 }
 diploma.oninput = () => { store.set("diploma", diploma.value); calc(); };
@@ -1496,6 +1544,7 @@ function fixedTasks(d){
   const t = [mode === "kpss" ? { id: "para", title: "20 paragraf sorusu", sub: "Türkçe · her gün" }
     : mode === "ags" ? { id: "para", title: "15 paragraf + 15 eğitim bilimleri sorusu", sub: "AGS · her gün" }
     : mode === "dgs" ? { id: "para", title: "15 paragraf + 15 problem sorusu", sub: "DGS · her gün" }
+    : mode === "lgs" ? { id: "para", title: "15 paragraf + 10 matematik sorusu", sub: "LGS · her gün" }
     : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" }];
   t.push(d.getDay() === 0 ? { id: "deneme", title: "1 deneme çöz ve kaydet", sub: "Pazar · haftalık deneme" }
                           : { id: "tekrar", title: "Dünün yanlışlarını tekrar et", sub: "15 dk · kısa tekrar" });
@@ -1815,6 +1864,12 @@ async function renderBuddyView(refresh){
   document.querySelectorAll("#bExamSeg button").forEach(b => b.classList.toggle("on", b.dataset.e === mode));
   bExamPick.textContent = `${M().title.split(" ")[0]} ${mode.toUpperCase()} kartları ▾`;
   document.querySelectorAll("#bSub button").forEach(b => b.classList.toggle("on", b.dataset.v === B.view));
+  if (mode === "lgs") {   // 8. sınıf öğrencileri reşit değil: yabancılarla fotoğraf/kullanıcı adı paylaşılan Buddy kapalı
+    bNotice.style.display = "block"; bApp.style.display = "none";
+    bNotice.innerHTML = `<h2>🎒 Buddy LGS'de kapalı</h2><p class="muted" style="margin:0">Buddy, tanımadığın kişilerle fotoğraf ve kullanıcı adı paylaşılabilen bir bölüm. 8. sınıf öğrencilerinin güvenliği için LGS'de açık değil.</p>
+      <p class="muted" style="margin:8px 0 0">Arkadaşlarınla birlikte çalışmak istersen uygulamayı onlarla paylaşabilir, sayacı ve koçu birlikte kullanabilirsiniz. 💪</p>`;
+    return;
+  }
   if (!bReady()) {
     bNotice.style.display = "block"; bApp.style.display = "none";
     bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">${!inTG ? "Buddy sadece Telegram içinde çalışır. Uygulamayı Telegram'dan aç." : "Buddy çok yakında burada! 🚀"}</p>`;
