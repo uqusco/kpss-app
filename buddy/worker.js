@@ -327,14 +327,15 @@ async function api(req, env, url) {
       env.DB.prepare("INSERT OR IGNORE INTO reports (reporter, cid, owner, reason, at) VALUES (?, ?, ?, ?, ?)").bind(uid, card.cid, card.user_id, reason, now),
       env.DB.prepare("INSERT OR IGNORE INTO blocks (a, b) VALUES (?, ?)").bind(uid, card.user_id),
     ]);
-    if (env.ADMIN_ID && res[0].meta.changes) {
+    const ad = await adminChat(env);
+    if (ad && res[0].meta.changes) {
       const cnt = await env.DB.prepare("SELECT COUNT(DISTINCT reporter) n FROM reports WHERE owner = ?").bind(card.user_id).first();
       const pc = publicCard(card);
-      await send(env, env.ADMIN_ID,
+      await send(env, ad,
         `⚑ <b>Buddy bildirimi</b>\nSebep: ${escH(reason || "-")}\nKart: ${escH(card.exam.toUpperCase())} · ${escH(pc.goal)}\n` +
         `İletişim: ${escH(card.ctype)} ${escH(card.contact)}\nBu kullanıcıyı bildiren farklı kişi sayısı: ${cnt.n}`,
         { reply_markup: { inline_keyboard: [[{ text: "Kartı kaldır", callback_data: `hide:${card.cid}` }, { text: "Kullanıcıyı engelle", callback_data: `ban:${card.cid}` }]] } });
-      if (card.photo) await sendPhotoData(env, env.ADMIN_ID, card.photo, "Bildirilen kartın fotoğrafı");
+      if (card.photo) await sendPhotoData(env, ad, card.photo, "Bildirilen kartın fotoğrafı");
     }
     return json({ ok: true });
   }
@@ -386,6 +387,48 @@ async function checkReferral(env, user) {
       WHERE id = ?1 AND ref_count / ?2 > ref_rewarded`).bind(user.ref_by, REF_PER_CREDIT),
   ]);
   if (res[2].meta.changes) await send(env, user.ref_by, `🎉 ${REF_PER_CREDIT} arkadaşın uygulamayı kullanmaya başladı. <b>1 Buddy kart açma hakkı</b> kazandın!`);
+}
+
+// yönetici: bağlanmış gizli grup (settings.admin_chat); yoksa eski ADMIN_ID ayarı
+async function adminChat(env) {
+  const r = await env.DB.prepare("SELECT v FROM settings WHERE k = 'admin_chat'").first().catch(() => null);
+  return String(r?.v || env.ADMIN_ID || "");
+}
+const ADMIN_CMDS = [
+  { command: "yardim", description: "Yönetici komutları" }, { command: "istatistik", description: "Kullanıcı / kart / ödeme sayıları" },
+  { command: "cevap", description: "Destek cevabı: /cevap KULLANICI mesaj" }, { command: "odemeler", description: "Son ödemeler" },
+  { command: "iade", description: "Ödeme iadesi: /iade ODEME_KIMLIGI" } ];
+const ADMIN_HELP = "Komutlar:\n/istatistik — sayılar\n/cevap KULLANICI mesaj — destek mesajına cevap\n/odemeler — son ödemeler\n/iade ODEME_KIMLIGI — iade\n\nBildirimlerdeki düğmelerle kartı kaldırabilir ya da kullanıcıyı engelleyebilirsin.";
+
+async function adminCmd(env, c, rest, arg, to) {
+  if (c === "/yardim" || c === "/help") await send(env, to, ADMIN_HELP);
+  else if (c === "/cevap") {
+      const [dest, ...t] = rest;
+      if (/^\d+$/.test(dest || "") && t.length) { await send(env, +dest, "🛟 <b>Destek cevabı</b>\n" + escH(t.join(" "))); await send(env, to, "Gönderildi."); }
+      else await send(env, to, "Kullanım: /cevap KULLANICI_ID mesaj");
+  } else if (c === "/iade") {
+      const pay = await env.DB.prepare("SELECT * FROM payments WHERE charge_id = ?").bind(arg).first();
+      if (!pay) await send(env, to, "Ödeme bulunamadı. Kullanım: /iade ODEME_KIMLIGI");
+      else if (pay.refunded) await send(env, to, "Bu ödeme zaten iade edilmiş.");
+      else {
+        const r = await tg(env, "refundStarPayment", { user_id: pay.user_id, telegram_payment_charge_id: pay.charge_id });
+        if (r.ok) {
+          await env.DB.batch([
+            env.DB.prepare("UPDATE payments SET refunded = 1 WHERE charge_id = ?").bind(pay.charge_id),
+            // iade: hak ve alım sayısı geri alınır (yeniden alırsa "ilk alım" kuralı doğru işler)
+            env.DB.prepare("UPDATE users SET credits = MAX(0, credits - ?), purchases = MAX(0, purchases - 1) WHERE id = ?").bind(pay.credits, pay.user_id),
+          ]);
+          await send(env, to, "İade edildi."); await send(env, pay.user_id, "↩️ Ödemen iade edildi.");
+        } else await send(env, to, "İade başarısız: " + escH(r.description || ""));
+      }
+  } else if (c === "/odemeler") {
+      const rows = await env.DB.prepare("SELECT * FROM payments ORDER BY at DESC LIMIT 15").all();
+      await send(env, to, rows.results.length ? rows.results.map(p => `${new Date(p.at).toISOString().slice(0, 10)} · ${p.user_id} · ${p.stars}⭐ · ${p.credits} hak${p.refunded ? " (iade)" : ""}\n<code>${escH(p.charge_id)}</code>`).join("\n\n") : "Henüz ödeme yok.");
+  } else if (c === "/istatistik") {
+      const s = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM cards WHERE published=1 AND hidden=0) cards,
+        (SELECT COUNT(*) FROM reveals) reveals, (SELECT COUNT(*) FROM payments WHERE refunded=0) pays, (SELECT COALESCE(SUM(stars),0) FROM payments WHERE refunded=0) stars`).first();
+      await send(env, to, `📊 Kullanıcı: ${s.users}\nYayındaki kart: ${s.cards}\nAçılan kart: ${s.reveals}\nÖdeme: ${s.pays} (${s.stars}⭐)`);
+  }
 }
 
 async function sendPhotoData(env, chat_id, dataUrl, caption) {
@@ -449,7 +492,10 @@ async function telegramUpdate(req, env) {
 
   if (up.callback_query) {
     const cq = up.callback_query, data = cq.data || "";
-    if (String(cq.from.id) !== String(env.ADMIN_ID)) { await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Yetkin yok." }); return new Response("ok"); }
+    const ad = await adminChat(env);
+    // düğme yönetici sohbetindeki mesajdan gelmeli; özel sohbetse basan kişi de yöneticinin kendisi olmalı
+    const qc = cq.message?.chat?.id;
+    if (!ad || qc == null || String(qc) !== ad || (qc > 0 && String(cq.from.id) !== ad)) { await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Yetkin yok." }); return new Response("ok"); }
     const [act, cid] = data.split(":");
     const card = await env.DB.prepare("SELECT * FROM cards WHERE cid = ?").bind(cid || "").first();
     // kart silinmiş olsa bile sahibini bildirim kaydından bul (kartını silerek engellenmekten kaçamasın)
@@ -466,8 +512,31 @@ async function telegramUpdate(req, env) {
     return new Response("ok");
   }
 
+  // grup süper gruba dönüşürse kimliği değişir: yönetici grubu da güncellenir
+  if (msg?.migrate_to_chat_id) {
+    await env.DB.prepare("UPDATE settings SET v = ?1 WHERE k = 'admin_chat' AND v = ?2").bind(String(msg.migrate_to_chat_id), String(msg.chat.id)).run();
+    return new Response("ok");
+  }
+  if (msg?.text && msg.chat && msg.chat.type !== "private") {
+    const [cmd, ...rest] = msg.text.trim().split(/\s+/), arg = rest.join(" "), chat = msg.chat.id;
+    const c = cmd.toLowerCase().replace(/@.*$/, "");
+    if (c === "/yonetici") {
+      // yönetici grubunu bağlama: bir kerelik gizli kod (kişisel Telegram kimliği gerekmez)
+      const code = await env.DB.prepare("SELECT v FROM settings WHERE k = 'admin_code'").first();
+      if (code?.v && code.v.length >= 16 && rest[0] === code.v) {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO settings (k, v) VALUES ('admin_chat', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(String(chat)),
+          env.DB.prepare("DELETE FROM settings WHERE k = 'admin_code'"),
+        ]);
+        await tg(env, "setMyCommands", { scope: { type: "chat", chat_id: chat }, commands: ADMIN_CMDS });
+        await send(env, chat, "✅ Bu grup artık <b>Buddy yönetici grubu</b>. Kart bildirimleri ve destek mesajları buraya gelecek.\n\n" + ADMIN_HELP);
+      }
+      // yanlış kodda hiç cevap verilmez (deneme yapan bir şey öğrenmesin)
+    } else if (String(chat) === await adminChat(env)) await adminCmd(env, c, rest, arg, chat);
+    return new Response("ok");
+  }
   if (msg?.text && msg.chat?.type === "private") {
-    const [cmd, ...rest] = msg.text.trim().split(/\s+/), arg = rest.join(" "), uid = msg.from.id, isAdmin = String(uid) === String(env.ADMIN_ID);
+    const [cmd, ...rest] = msg.text.trim().split(/\s+/), arg = rest.join(" "), uid = msg.from.id, isAdmin = String(uid) === await adminChat(env);
     const c = cmd.toLowerCase().replace(/@.*$/, "");
     if (c === "/start") {
       await send(env, uid, "📚 <b>KPSS & YKS Asistanı</b>'na hoş geldin!\n\nPuan hesapla, denemelerini takip et, kişisel koçunla plan yap. 💎 Buddy ile çalışma arkadaşı bul.",
@@ -482,39 +551,14 @@ async function telegramUpdate(req, env) {
         if (sent.n >= SUPPORT_PER_DAY) await send(env, uid, "Bugün yeterince destek mesajı gönderdin. Mesajların iletildi, cevap bekle lütfen.");
         else {
           await env.DB.prepare("INSERT INTO support (user_id, at) VALUES (?, ?)").bind(uid, Date.now()).run();
-          if (env.ADMIN_ID) await send(env, env.ADMIN_ID, `🛟 <b>Destek talebi</b> (${escH(c)})\nKullanıcı: <code>${uid}</code>\n${escH(arg).slice(0, 1500)}\n\nCevap: <code>/cevap ${uid} mesaj</code>`);
+          const ad = await adminChat(env);
+          if (ad) await send(env, ad, `🛟 <b>Destek talebi</b> (${escH(c)})\nKullanıcı: <code>${uid}</code>\n${escH(arg).slice(0, 1500)}\n\nCevap: <code>/cevap ${uid} mesaj</code>`);
           await send(env, uid, "✅ Mesajın iletildi. En kısa sürede bu sohbetten cevap verilecek.");
         }
       }
     } else if (c === "/benimid") {
       await send(env, uid, `Telegram kimliğin: <code>${uid}</code>`);
-    } else if (isAdmin && c === "/cevap") {
-      const [to, ...t] = rest;
-      if (/^\d+$/.test(to || "") && t.length) { await send(env, +to, "🛟 <b>Destek cevabı</b>\n" + escH(t.join(" "))); await send(env, uid, "Gönderildi."); }
-      else await send(env, uid, "Kullanım: /cevap KULLANICI_ID mesaj");
-    } else if (isAdmin && c === "/iade") {
-      const pay = await env.DB.prepare("SELECT * FROM payments WHERE charge_id = ?").bind(arg).first();
-      if (!pay) await send(env, uid, "Ödeme bulunamadı. Kullanım: /iade ODEME_KIMLIGI");
-      else if (pay.refunded) await send(env, uid, "Bu ödeme zaten iade edilmiş.");
-      else {
-        const r = await tg(env, "refundStarPayment", { user_id: pay.user_id, telegram_payment_charge_id: pay.charge_id });
-        if (r.ok) {
-          await env.DB.batch([
-            env.DB.prepare("UPDATE payments SET refunded = 1 WHERE charge_id = ?").bind(pay.charge_id),
-            // iade: hak ve alım sayısı geri alınır (yeniden alırsa "ilk alım" kuralı doğru işler)
-            env.DB.prepare("UPDATE users SET credits = MAX(0, credits - ?), purchases = MAX(0, purchases - 1) WHERE id = ?").bind(pay.credits, pay.user_id),
-          ]);
-          await send(env, uid, "İade edildi."); await send(env, pay.user_id, "↩️ Ödemen iade edildi.");
-        } else await send(env, uid, "İade başarısız: " + escH(r.description || ""));
-      }
-    } else if (isAdmin && c === "/odemeler") {
-      const rows = await env.DB.prepare("SELECT * FROM payments ORDER BY at DESC LIMIT 15").all();
-      await send(env, uid, rows.results.length ? rows.results.map(p => `${new Date(p.at).toISOString().slice(0, 10)} · ${p.user_id} · ${p.stars}⭐ · ${p.credits} hak${p.refunded ? " (iade)" : ""}\n<code>${escH(p.charge_id)}</code>`).join("\n\n") : "Henüz ödeme yok.");
-    } else if (isAdmin && c === "/istatistik") {
-      const s = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM cards WHERE published=1 AND hidden=0) cards,
-        (SELECT COUNT(*) FROM reveals) reveals, (SELECT COUNT(*) FROM payments WHERE refunded=0) pays, (SELECT COALESCE(SUM(stars),0) FROM payments WHERE refunded=0) stars`).first();
-      await send(env, uid, `📊 Kullanıcı: ${s.users}\nYayındaki kart: ${s.cards}\nAçılan kart: ${s.reveals}\nÖdeme: ${s.pays} (${s.stars}⭐)`);
-    }
+    } else if (isAdmin) await adminCmd(env, c, rest, arg, uid);
     return new Response("ok");
   }
   return new Response("ok");

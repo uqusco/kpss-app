@@ -44,3 +44,4 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE UNIQUE INDEX IF NOT EXISTS reports_once ON reports (reporter, cid);
 CREATE TABLE IF NOT EXISTS support (user_id INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS support_user ON support (user_id, at);
+CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);   -- admin_chat: yönetici grubu, admin_code: bir kerelik bağlama kodu
