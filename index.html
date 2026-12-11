@@ -1959,16 +1959,27 @@ function bCardHTML(c, opts = {}){
 }
 const bLaunchDate = () => new Date(B.me.launchAt).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "Europe/Istanbul" });
 // lansman dönemi: kartlar birikiyor, bakma/açma açılışta başlar
+// canlı geri sayım: her saniye güncellenir; sıfıra ulaşınca Buddy kendiliğinden açılır
+function bLaunchTick(){
+  const el = document.getElementById("bLD");
+  if (!el || !buddyOpen || B.view !== "browse" || !B.me?.prelaunch) { clearInterval(B.launchTimer); B.launchTimer = null; return; }
+  const ms = Math.max(0, B.me.launchAt - Date.now());
+  if (ms === 0) { clearInterval(B.launchTimer); B.launchTimer = null; B.me.prelaunch = false; B.deck = []; hapticOk(); return renderBuddyView(true); }
+  el.textContent = Math.floor(ms / 864e5);
+  bLH.textContent = Math.floor(ms / 36e5) % 24; bLM.textContent = Math.floor(ms / 6e4) % 60; bLS.textContent = Math.floor(ms / 1e3) % 60;
+}
 function bLaunchView(){
-  const ms = Math.max(0, B.me.launchAt - Date.now()), d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24;
   const n = B.me.cardCounts?.[mode] || 0, mine = bMine();
   bBody.innerHTML = `<div class="card bempty"><div class="e">🚀</div><h2>Buddy ${bLaunchDate()} tarihinde açılıyor</h2>
-    <div class="row" style="justify-content:center;gap:24px;margin:6px 0 10px">
-      <div><b style="font-size:30px" id="bLD">${d}</b><div class="muted">gün</div></div><div><b style="font-size:30px">${h}</b><div class="muted">saat</div></div></div>
+    <div class="grid4" style="margin:8px 0 12px">
+      <div><div class="big" id="bLD">0</div><div class="unit">gün</div></div><div><div class="big" id="bLH">0</div><div class="unit">saat</div></div>
+      <div><div class="big" id="bLM">0</div><div class="unit">dakika</div></div><div><div class="big" id="bLS">0</div><div class="unit">saniye</div></div></div>
     <p style="margin:0 0 8px">Şu ana kadar <b id="bLN">${n}</b> kişi ${bExamName()} kartını oluşturdu.</p>
     <p class="muted" style="margin:0 0 12px">Açılışa kadar herkes kartını hazırlıyor; böylece açılınca hemen çalışma arkadaşı bulabileceksin. Buddy açılınca bot sana haber verecek.</p>
     ${mine ? `<p style="color:var(--ok);font-weight:700;margin:0 0 8px">✅ ${bExamName()} kartın hazır</p>` : `<button onclick="bGo('mine')">Kartımı oluştur</button>`}
     <button class="ghost" style="margin-top:8px" onclick="bGo('shop')">Arkadaşlarını davet et</button></div>`;
+  bLaunchTick();
+  if (!B.launchTimer) B.launchTimer = setInterval(bLaunchTick, 1000);
 }
 async function bBrowse(){
   if (B.me.prelaunch && B.me.launchAt > Date.now()) return bLaunchView();
