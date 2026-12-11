@@ -229,8 +229,7 @@ th{color:var(--hint);font-weight:500}
     </div>
     <p class="muted" id="cdExtra" style="text-align:center;margin:12px 0 0"></p>
     <div id="examEdit" class="stack" style="display:none;margin-top:12px">
-      <div><label for="examSelect">Sınav seç</label><select id="examSelect"></select></div>
-      <button onclick="saveExam()">Kaydet</button>
+      <div><label for="examSelect">Sınav seç</label><select id="examSelect" onchange="saveExam()"></select></div>
     </div>
   </div>
 
@@ -1106,9 +1105,10 @@ function toggleExamEdit(){
   const el = document.getElementById("examEdit");
   el.style.display = el.style.display==="none" ? "block" : "none";
 }
+// sınav seçilince hemen kaydedilir ve kutu kapanır (ayrı "Kaydet" düğmesi yok)
 function saveExam(){
-  store.set(key("exam"), { id: examSelect.value });   // sadece resmî sınavlar (kendi tarihini girme kaldırıldı)
-  toggleExamEdit(); tick(); haptic("medium");
+  store.set(key("exam"), { id: examSelect.value });
+  examEdit.style.display = "none"; tick(); haptic("medium");
 }
 let lastDay = null;
 function tick(){
