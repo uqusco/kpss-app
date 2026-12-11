@@ -621,7 +621,7 @@ const SYNC = {
   mode: "reg", exam: "reg", exam_yks: "reg", ptype: "reg", ptype_yks: "reg", goal: "reg", goal_yks: "reg",
   best: "reg", best_yks: "reg", pomo: "reg",
   topics: "map", topics_yks: "map", attempts: "map", plans: "map", plans_yks: "map",
-  log: "cnt", log_yks: "cnt",
+  log: "cnt", log_yks: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
 };
 const SYNC_KEYS = Object.keys(SYNC);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch(e){ return null; } };
@@ -861,7 +861,7 @@ const store = {
     try {
       let app = JSON.parse(old);
       if (k === "attempts" && raw.attDel) { const del = new Set(JSON.parse(raw.attDel)); app = (app || []).filter(a => !del.has(a.t)); }
-      if (k.startsWith("log") || k.startsWith("plans")) for (const x in app || {}) if (!isDay(x)) delete app[x];
+      if (k.startsWith("log") || k.startsWith("pomo_") || k.startsWith("plans")) for (const x in app || {}) if (!isDay(x)) delete app[x];
       return this.fromApp(k, app, "cloud", false);
     } catch(e){ return null; }
   },
@@ -980,7 +980,7 @@ function pomoReset(){ pomoStop(); pomo.left = pomo.total; pomoDraw(); }
 function pomoDone(){
   pomoStop(); hapticOk();
   if (pomo.focus) {
-    const st = pomoStats(); st.count++; st.min += Math.round(pomo.total/60); store.set("pomo", st); renderPomoStats();
+    pomoAdd("pomo_n", 1); pomoAdd("pomo_m", Math.round(pomo.total/60)); renderPomoStats();
     // gece yarısını geçen oturumda dakikalar iki güne bölünür (seri doğru hesaplansın)
     const end = new Date(Math.min(Date.now(), pomo.end)), start = new Date(end - pomo.total * 1000);
     const total = Math.round(pomo.total / 60), m = pomo.mode || mode;
@@ -993,9 +993,15 @@ function pomoDone(){
   say(pomo.focus ? "Oturum bitti! Kısa bir mola ver ☕" : "Mola bitti, hadi devam! 💪");
   pomo.left = pomo.total; pomoDraw();
 }
+function pomoAdd(k, v){
+  const o = store.get(k, {}), d = dayKey(), cut = dayKey(daysAgo(14));
+  o[d] = (o[d] || 0) + v; for (const x of Object.keys(o)) if (!isDay(x) || x < cut) delete o[x];
+  store.set(k, o);
+}
 function pomoStats(){
-  const today = dayKey(), st = store.get("pomo", {});   // yerel tarih (UTC değil)
-  return st.day===today ? st : { day: today, count: 0, min: 0 };
+  // eski kayıt ("pomo", tek değer) bugünse onunla toplanır: güncelleme günü bugünkü oturumlar kaybolmasın
+  const today = dayKey(), old = store.get("pomo", {}), o = old.day === today ? old : { count: 0, min: 0 };
+  return { day: today, count: (o.count || 0) + (store.get("pomo_n", {})[today] || 0), min: (o.min || 0) + (store.get("pomo_m", {})[today] || 0) };
 }
 function renderPomoStats(){ const st = pomoStats(); pomoToday.textContent = st.count; pomoMin.textContent = st.min; }
 
@@ -1645,6 +1651,7 @@ async function renderBuddyView(refresh){
     return;
   }
   bNotice.style.display = "none"; bApp.style.display = "block";
+  if (B.deckExam !== mode) { B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; B.deckExam = mode; }   // üstteki KPSS/YKS ya da başka cihazdan sınav değiştiyse
   // sunucu cevap verene kadar en son bilinen moda (ücretsiz/ücretli) göre etiketler
   const lastFree = store.get("bfree", true);
   bSub.querySelector('[data-v="shop"]').textContent = (B.me ? B.me.free : lastFree) ? "🎁 Davet" : "💎 Hak";
@@ -2027,14 +2034,14 @@ function bShareInvite(){
 }
 
 /* Davet sayımı için: uygulamayı kullananın bugünkü çalışma süresini sunucuya bildir (Telegram içinde, değiştikçe) */
-let lastPing = -1, pingTimer = null;
+let lastPing = "", pingTimer = null;
 function buddyPing(){
   if (!bReady()) return;
   clearTimeout(pingTimer);
   pingTimer = setTimeout(async () => {
     const d = dayKey(), min = (store.get("log", {})[d] || 0) + (store.get("log_yks", {})[d] || 0);
-    if (min === lastPing) return;
-    try { await bapi("ping", { minutes: min }); lastPing = min; } catch(e){}
+    if (d + "|" + min === lastPing) return;   // gün de karşılaştırılır: gece yarısından sonra aynı toplam yine bildirilir
+    try { await bapi("ping", { minutes: min }); lastPing = d + "|" + min; } catch(e){}
   }, 3000);
 }
 
