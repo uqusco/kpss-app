@@ -19,7 +19,31 @@ const DAY = 864e5, SKIP_DAYS = 14, REF_WINDOW = 7 * DAY, REF_DAYS = 2, REF_MIN =
 const LOC_COOLDOWN = 7 * DAY;      // il/ilçe en fazla 7 günde bir değiştirilebilir
 const SUPPORT_PER_DAY = 3;         // kişi başı günlük destek mesajı
 
+// Lansman: LAUNCH_AT'ten önce sadece kart oluşturulur (kartlar birikir); bakma/açma/rastgele kapalıdır.
+// Açılış anından sonraki ilk zamanlanmış çalışmada kart sahiplerine "Buddy açıldı" mesajı gider.
+const launchAt = (env) => { const t = Date.parse(env.LAUNCH_AT || ""); return isNaN(t) ? 0 : t; };
+const preLaunch = (env, now = Date.now()) => now < launchAt(env);
+const launchText = (env) => new Date(launchAt(env)).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "Europe/Istanbul" });
+
+async function launchNotify(env) {
+  if (!launchAt(env) || preLaunch(env)) return;
+  const st = await env.DB.prepare("SELECT v FROM settings WHERE k = 'launch_sent'").first();
+  if (st?.v === "done") return;
+  let last = +(st?.v || 0);
+  // her çalışmada en fazla 200 kişi (Telegram sınırı ve işlem süresi); kalanlar bir sonraki çalışmada
+  const rows = await env.DB.prepare(`SELECT DISTINCT c.user_id FROM cards c JOIN users u ON u.id = c.user_id
+    WHERE u.banned = 0 AND c.hidden = 0 AND c.user_id > ?1 ORDER BY c.user_id LIMIT 200`).bind(last).all();
+  for (const r of rows.results) {
+    await send(env, r.user_id, "🚀 <b>Buddy açıldı!</b>\nArtık kartlara bakıp çalışma arkadaşını bulabilirsin. 🎲 <b>Rastgele eşleş</b>'i de dene!",
+      { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } }).catch(() => {});
+    last = r.user_id;
+    await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('launch_sent', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(String(last)).run();
+  }
+  if (rows.results.length < 200) await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('launch_sent', 'done') ON CONFLICT(k) DO UPDATE SET v = 'done'").run();
+}
+
 export default {
+  async scheduled(event, env, ctx) { ctx.waitUntil(launchNotify(env)); },
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
@@ -211,6 +235,8 @@ async function api(req, env, url) {
   const body = method === "POST" ? await req.json().catch(() => ({})) : {};
   const exam = (method === "GET" ? url.searchParams.get("exam") : body.exam);
   const now = Date.now();
+  if (preLaunch(env, now) && (path === "cards" || path === "random" || path === "reveal"))
+    return err(`Buddy ${launchText(env)} tarihinde açılıyor. Şimdilik kartını oluştur, açılınca haber vereceğiz! 🚀`, 403, { prelaunch: true, launchAt: launchAt(env) });
 
   if (path === "me" && method === "GET") {
     const cards = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ?").bind(uid).all();
@@ -225,6 +251,10 @@ async function api(req, env, url) {
       termsAccepted: !!user.terms_at,
       loc: user.loc ? { il: user.loc.split("|")[0], ilce: user.loc.split("|")[1] } : null,   // kişinin KENDİ konumu (yeni kart formu için)
       gender: user.gender || null, gpref: user.gpref || "all",
+      prelaunch: preLaunch(env, now), launchAt: launchAt(env) || null,
+      // lansman dönemi için: sınav başına kaç kart oluşturuldu (sadece sayı, kimin olduğu değil)
+      cardCounts: Object.fromEntries((await env.DB.prepare("SELECT exam, COUNT(*) n FROM cards WHERE published = 1 AND hidden = 0 GROUP BY exam").all())
+        .results.map(r => [r.exam, r.n])),
       invite: { code: user.ref_code, link: `${env.APP_LINK}?startapp=r_${user.ref_code}`, valid: user.ref_count, pending: pending.n,
         perCredit: REF_PER_CREDIT, rewarded: user.ref_rewarded },
       cards: byExam,

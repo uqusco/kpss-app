@@ -12,6 +12,11 @@ FREE_DAILY = "1"                                 # ücretsiz dönemde kişi baş
 ALLOWED_ORIGINS = "https://uqusco.github.io"     # uygulamanın adresi
 APP_LINK = "https://t.me/sayacpuanbot/kpss"      # davet linkinin başı
 WEBAPP_URL = "https://uqusco.github.io/kpss-app/"
+LAUNCH_AT = "2027-01-01T00:00:00+03:00"          # Buddy açılışı: bu tarihe kadar sadece kart oluşturulur. Boş bırakılırsa hep açık
+
+# her saat başı (+2 dk): açılış geldiyse kart sahiplerine "Buddy açıldı" mesajı (bir kez)
+[triggers]
+crons = ["2 * * * *"]
 
 # Gizli değerler (dosyaya YAZILMAZ): BOT_TOKEN, WEBHOOK_SECRET → `wrangler secret put` ile girilir
 

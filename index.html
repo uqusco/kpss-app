@@ -1911,7 +1911,21 @@ function bCardHTML(c, opts = {}){
       <div class="bmeta"><span>${esc(c.slot)}</span><span>⏰ günde ${c.hours >= 10 ? "10+" : c.hours} saat</span>
       <span>💬 ${c.ctype === "whatsapp" ? "WhatsApp" : "Telegram"}</span>${c.gender ? `<span>${bGenderText(c.gender)}</span>` : ""}</div>${opts.extra || ""}</div>`;
 }
+const bLaunchDate = () => new Date(B.me.launchAt).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "Europe/Istanbul" });
+// lansman dönemi: kartlar birikiyor, bakma/açma açılışta başlar
+function bLaunchView(){
+  const ms = Math.max(0, B.me.launchAt - Date.now()), d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24;
+  const n = B.me.cardCounts?.[mode] || 0, mine = bMine();
+  bBody.innerHTML = `<div class="card bempty"><div class="e">🚀</div><h2>Buddy ${bLaunchDate()} tarihinde açılıyor</h2>
+    <div class="row" style="justify-content:center;gap:24px;margin:6px 0 10px">
+      <div><b style="font-size:30px" id="bLD">${d}</b><div class="muted">gün</div></div><div><b style="font-size:30px">${h}</b><div class="muted">saat</div></div></div>
+    <p style="margin:0 0 8px">Şu ana kadar <b id="bLN">${n}</b> kişi ${bExamName()} kartını oluşturdu.</p>
+    <p class="muted" style="margin:0 0 12px">Açılışa kadar herkes kartını hazırlıyor; böylece açılınca hemen çalışma arkadaşı bulabileceksin. Buddy açılınca bot sana haber verecek.</p>
+    ${mine ? `<p style="color:var(--ok);font-weight:700;margin:0 0 8px">✅ ${bExamName()} kartın hazır</p>` : `<button onclick="bGo('mine')">Kartımı oluştur</button>`}
+    <button class="ghost" style="margin-top:8px" onclick="bGo('shop')">Arkadaşlarını davet et</button></div>`;
+}
 async function bBrowse(){
+  if (B.me.prelaunch && B.me.launchAt > Date.now()) return bLaunchView();
   if (!bMine()) {
     bBody.innerHTML = `<div class="card bempty"><div class="e">👤</div><h2>Önce kendi kartını oluştur</h2>
       <p class="muted">Kartlara bakabilmek için ${bExamName()} kartını oluşturman gerekiyor. Böylece seni de bulabilirler.</p>
@@ -2185,8 +2199,12 @@ async function bSave(){
   const btn = document.getElementById("bSave"); btn.disabled = true;
   try {
     const r = await bapi("card", body);
+    const isNew = !B.me.cards[mode];
     B.me.cards[mode] = r.card; B.me.gender = f.gender; B.me.gpref = f.gpref; B.form = null; B.err = ""; B.deck = []; hapticOk();
-    say("Kartın yayında ✅ Artık kartlara bakabilirsin."); bMineView();
+    if (isNew && B.me.cardCounts) B.me.cardCounts[mode] = (B.me.cardCounts[mode] || 0) + 1;
+    say(B.me.prelaunch && B.me.launchAt > Date.now()
+      ? `Kartın hazır ✅ Buddy ${bLaunchDate()} tarihinde açılınca seni de bulabilecekler. Açılınca haber vereceğiz!`
+      : "Kartın yayında ✅ Artık kartlara bakabilirsin."); bMineView();
   } catch(e){ B.err = e.message; const el = document.getElementById("bFormErr"); if (el) el.textContent = e.message; }
   finally { const b2 = document.getElementById("bSave"); if (b2) b2.disabled = false; }
 }
