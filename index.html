@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>KPSS & YKS Asistanı</title>
+<title>KPSS & YKS Asistanı · LGS, YKS, DGS, KPSS, AGS</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
   --bg: var(--tg-theme-bg-color, #ffffff);
   --bg2: var(--tg-theme-secondary-bg-color, #f2f3f5);
   --text: var(--tg-theme-text-color, #111418);
-  --hint: var(--tg-theme-hint-color, #8a8f98);
+  --hint: var(--tg-theme-hint-color, #676c75);   /* bg2 üzerinde ~4.75:1 */
   --accent: var(--tg-theme-button-color, #2481cc);
   --accent-text: var(--tg-theme-button-text-color, #ffffff);
   --link: var(--tg-theme-link-color, #2481cc);
@@ -55,7 +55,7 @@ nav button{flex:1;background:none;color:var(--hint);padding:6px 0;font-size:11px
 body.kb nav{display:none}   /* klavye açık: alt menü yazı kutusunu kapatmasın */
 .buddyhead{display:flex;gap:10px;align-items:flex-start}
 .buddyav{font-size:40px;line-height:1;flex:none}
-.bubble{background:var(--bg2);border-radius:4px 16px 16px 16px;padding:10px 12px;font-size:14px;flex:1}
+.bubble{background:var(--bg2);border-radius:4px 16px 16px 16px;padding:10px 12px;font-size:14px;flex:1;min-width:0;overflow-wrap:anywhere}
 .statbox{background:var(--bg2);border-radius:12px;padding:10px 4px}
 .plan{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:8px 0;font-size:14px;border-bottom:1px solid rgba(128,128,128,.12)}
 .plan:last-child{border-bottom:0}
@@ -147,7 +147,7 @@ th{color:var(--hint);font-weight:500}
 #buddyView{padding:4px 12px 24px}
 #bGenSeg button:disabled{opacity:.35;cursor:not-allowed}   /* cinsiyet kilitli */
 .bsub{margin:10px 0 4px;background:var(--bg)}
-.bsub button{font-size:min(13px,3.4vw);padding:8px 2px;white-space:nowrap}
+.bsub button{font-size:min(13px,3.4vw);padding:8px 2px;min-width:0;overflow-wrap:anywhere;line-height:1.2}   /* büyük yazıda alt satıra geçer, taşmaz */
 .bcard{position:relative;margin:12px 0;border-radius:22px;overflow:hidden;background:var(--bg);box-shadow:0 6px 24px rgba(0,0,0,.12);touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .25s ease,opacity .25s ease}
 .bcard.drag{transition:none}
 .bpic{height:min(300px,62vw);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;background:linear-gradient(135deg,rgba(123,92,255,.25),rgba(36,129,204,.25))}
@@ -192,8 +192,8 @@ th{color:var(--hint);font-weight:500}
   <p id="hello">Puan hesapla, sınava kalan süreyi takip et, konularını bitir.</p>
   <div class="seg" id="modeSeg">
     <div class="exdd"><button id="examPick" class="on" aria-haspopup="true" aria-expanded="false" onclick="toggleExamMenu(event)">📚 KPSS ▾</button>
-      <div id="examMenu" class="exmenu" role="menu">
-        <button data-mode="lgs">🎒 LGS <span class="exsub">8. sınıf</span></button><button data-mode="yks">🎓 YKS</button><button data-mode="dgs">🪜 DGS <span class="exsub">Dikey Geçiş</span></button><button data-mode="kpss">📚 KPSS</button><button data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button>
+      <div id="examMenu" class="exmenu" role="menu" aria-label="Sınav seç">
+        <button role="menuitem" data-mode="lgs">🎒 LGS <span class="exsub">8. sınıf</span></button><button role="menuitem" data-mode="yks">🎓 YKS</button><button role="menuitem" data-mode="dgs">🪜 DGS <span class="exsub">Dikey Geçiş</span></button><button role="menuitem" data-mode="kpss">📚 KPSS</button><button role="menuitem" data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button>
       </div></div>
     <button data-view="buddy" class="buddybtn">💎 Buddy</button>
   </div>
@@ -229,8 +229,8 @@ th{color:var(--hint);font-weight:500}
     </div>
     <p class="muted" id="cdExtra" style="text-align:center;margin:12px 0 0"></p>
     <div id="examEdit" class="stack" style="display:none;margin-top:12px">
-      <div><label>Sınav seç</label><select id="examSelect"></select></div>
-      <div><label>Veya kendi tarihini gir</label><input type="datetime-local" id="customDate"></div>
+      <div><label for="examSelect">Sınav seç</label><select id="examSelect"></select></div>
+      <div><label for="customDate">Veya kendi tarihini gir</label><input type="datetime-local" id="customDate"></div>
       <button onclick="saveExam()">Kaydet</button>
     </div>
   </div>
@@ -703,6 +703,16 @@ function applyTheme(){
     const t = tx || (bg.reduce((a, b) => a + b, 0) / 3 < 128 ? [255, 255, 255] : [0, 0, 0]);
     root.style.setProperty("--bg2", "#" + bg.map((c, i) => Math.round(c + (t[i] - c) * 0.07).toString(16).padStart(2, "0")).join(""));
   } else root.style.removeProperty("--bg2");
+  // Telegram'ın soluk yazı rengi zeminde zor okunuyorsa (açık temada #999 gibi) yazı rengine doğru koyulaştır
+  const lum = (x) => { const f = (v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; return 0.2126 * f(x[0]) + 0.7152 * f(x[1]) + 0.0722 * f(x[2]); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const hint = hex(p.hint_color || cssVar("--tg-theme-hint-color")), bg2 = hex(p.secondary_bg_color || cssVar("--tg-theme-secondary-bg-color")) || bg;
+  root.style.removeProperty("--hint");
+  if (hint && bg2 && tx && ratio(hint, bg2) < 4.5) {
+    let h = hint;
+    for (let k = 1; k <= 10 && ratio(h, bg2) < 4.5; k++) h = hint.map((v, i) => Math.round(v + (tx[i] - v) * k / 10));
+    root.style.setProperty("--hint", "#" + h.map(v => v.toString(16).padStart(2, "0")).join(""));
+  }
 }
 if (tg) {
   try { tg.ready(); tg.expand(); } catch(e){}
@@ -1061,6 +1071,17 @@ function toggleExamMenu(e, open){
   examMenu.classList.toggle("open", o); examPick.setAttribute("aria-expanded", o); if (o) haptic();
 }
 document.addEventListener("click", (e) => { if (!e.target.closest(".exdd")) toggleExamMenu(null, false); });
+// klavye: Escape menüyü kapatır, oklar menü öğeleri arasında gezer
+document.addEventListener("keydown", (e) => {
+  if (!examMenu.classList.contains("open")) return;
+  const items = [...examMenu.querySelectorAll("button")], i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { toggleExamMenu(null, false); examPick.focus(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+});
+// seçili düğmeler ekran okuyucuya da bildirilsin (renk dışında): "on"/"active" sınıfı → aria-pressed
+new MutationObserver((ms) => { for (const m of ms) { const b = m.target; if (b.tagName === "BUTTON" && b.closest(".seg, nav, .exmenu"))
+  b.setAttribute(b.closest(".exmenu") ? "aria-checked" : "aria-pressed", String(b.classList.contains("on") || b.classList.contains("active"))); } })
+  .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
 document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view]").forEach(b => b.onclick = () => {
   toggleExamMenu(null, false);
   if (b.dataset.view === "buddy") { haptic("medium"); return openBuddy(); }
@@ -1082,7 +1103,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 /* ---------- Geri sayım ---------- */
 function currentExam(){
   const ex = M().exams, sel = store.get(key("exam"), { id: ex[0].id });
-  if (sel.custom) return { name: "Hedef Sınavım", date: sel.custom };
+  if (sel.custom && !isNaN(new Date(sel.custom))) return { name: "Hedef Sınavım", date: sel.custom };   // bozuk tarih → varsayılan sınav
   return ex.find(e => e.id===sel.id) || ex[0];
 }
 function toggleExamEdit(){
@@ -1090,7 +1111,9 @@ function toggleExamEdit(){
   el.style.display = el.style.display==="none" ? "block" : "none";
 }
 function saveExam(){
-  const custom = customDate.value;
+  const custom = customDate.value, t = custom ? new Date(custom) : null;
+  if (custom && (isNaN(t) || t.getFullYear() < 2000 || t.getFullYear() > new Date().getFullYear() + 10))
+    return say("Geçerli bir tarih seç (en fazla 10 yıl sonrası).");
   store.set(key("exam"), custom ? { custom } : { id: examSelect.value });
   customDate.value = "";
   toggleExamEdit(); tick(); haptic("medium");
@@ -1113,7 +1136,7 @@ function tick(){
     ? (examToday ? "Sınav günü, başarılar! 🍀" : "Bu sınavın tarihi geçti. ✏️ Değiştir'den yeni sınavını seç.")
     : d === 0 ? `Sınava ${h} saat ${m} dakika kaldı. Başarılar! 🍀`
     : d < 7 ? `Sınava ${d} gün kaldı, son tekrarlarını yap! 💪`
-    : `≈ ${Math.floor(d/7)} hafta · ${Math.floor(d/30)} ay · günde 3 saatle ~${d*3} saat çalışma`;
+    : `≈ ${Math.floor(d/7)} hafta${d >= 30 ? ` · ${Math.floor(d/30)} ay` : ""} · günde 3 saatle ~${d*3} saat çalışma`;
 }
 setInterval(tick, 1000);
 
@@ -1823,19 +1846,20 @@ const bReady = () => inTG && !!CONFIG.API;
 const NET_TIMEOUT = 15000;   // cevap gelmeyen istek bu süre sonunda iptal edilir (ekran sonsuza kadar beklemesin)
 const netErr = (msg, status = 0, data = {}) => Object.assign(new Error(msg), { status, data });
 // zaman aşımlı fetch: zayıf bağlantıda asılı kalmaz; iptal edilince "yavaş bağlantı" hatası verir
-async function fetchT(url, opt = {}){
+// read(r): cevabın gövdesini okur — süre sınırı gövde okunana kadar geçerlidir
+async function fetchT(url, opt = {}, read = (r) => r){
   const ac = typeof AbortController === "function" ? new AbortController() : null;
   let timer;
   const timeout = new Promise((_, rej) => { timer = setTimeout(() => { try { ac?.abort(); } catch(e){} rej(netErr("Bağlantı çok yavaş, cevap gelmedi. Tekrar dene.")); }, NET_TIMEOUT); });
   try {
-    return await Promise.race([fetch(url, { ...opt, signal: ac?.signal }).catch(e => { throw netErr("İnternet bağlantını kontrol et."); }), timeout]);
+    const go = fetch(url, { ...opt, signal: ac?.signal }).catch(e => { throw netErr("İnternet bağlantını kontrol et."); }).then(read);
+    return await Promise.race([go, timeout]);
   } finally { clearTimeout(timer); }
 }
 async function bapi(path, body, method){
-  const r = await fetchT(CONFIG.API + "/api/" + path, { method: method || (body ? "POST" : "GET"),
-    headers: { "content-type": "application/json", "x-init-data": tg.initData }, body: body ? JSON.stringify(body) : undefined });
-  let j = null;
-  try { j = await r.json(); } catch(e){}
+  const { r, j } = await fetchT(CONFIG.API + "/api/" + path, { method: method || (body ? "POST" : "GET"),
+    headers: { "content-type": "application/json", "x-init-data": tg.initData }, body: body ? JSON.stringify(body) : undefined },
+    async (r) => { let j = null; try { j = await r.json(); } catch(e){} return { r, j }; });
   if (!r.ok) throw netErr((j && j.error) || "Bir sorun oldu, tekrar dene.", r.status, j || {});
   // 200 geldi ama JSON değil (ör. kafe/otel internetinin giriş sayfası): başarı sayılmaz
   if (!j || typeof j !== "object") throw netErr("Sunucudan beklenmeyen bir cevap geldi. İnternet bağlantını kontrol edip tekrar dene.", r.status);
@@ -1844,9 +1868,7 @@ async function bapi(path, body, method){
 async function loadBD(){
   if (BD) return BD;
   try {
-    const r = await fetchT("buddy-data.json?v=2");
-    if (!r.ok) throw 0;
-    const d = await r.json();
+    const d = await fetchT("buddy-data.json?v=2", {}, async (r) => { if (!r.ok) throw 0; return r.json(); });
     if (!d || !Array.isArray(d.kpss) || !Array.isArray(d.cities)) throw 0;
     d.kpssMap = new Map(d.kpss); d.cityMap = new Map(d.cities.map(c => [c.n, c.d]));
     return (BD = d);   // başarısızsa BD boş kalır, "Tekrar dene" yeniden indirir
@@ -1918,7 +1940,7 @@ async function renderBuddyView(refresh){
   ({ browse: bBrowse, mine: bMineView, opened: bOpened, shop: bShop })[B.view]();
 }
 const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? "⛔" : "⚠️"}</div><p>${esc(e.message)}</p>
-  ${e.data?.banned || e.data?.hidden ? "" : e.data?.unpublished ? `<button onclick="bGo('mine')">Kartıma git</button>`
+  ${e.data?.banned || e.data?.hidden || e.status === 401 ? "" : e.data?.unpublished ? `<button onclick="bGo('mine')">Kartıma git</button>`
     : `<button class="ghost" onclick="renderBuddyView(true)">Tekrar dene</button>`}</div>`;
 
 /* ---------- Kartlar (kaydırmalı) ---------- */
@@ -1938,7 +1960,11 @@ function bLaunchTick(){
   const el = document.getElementById("bLD");
   if (!el || !buddyOpen || B.view !== "browse" || !B.me?.prelaunch) { clearInterval(B.launchTimer); B.launchTimer = null; return; }
   const ms = Math.max(0, B.me.launchAt - Date.now());
-  if (ms === 0) { clearInterval(B.launchTimer); B.launchTimer = null; B.me.prelaunch = false; B.deck = []; hapticOk(); return renderBuddyView(true); }
+  if (ms === 0) {
+    // açılış anı: sunucuya sorulur; telefon saati ileriyse sunucu hâlâ "kapalı" der → 15 sn'de bir tekrar sorulur
+    if (Date.now() - (B.launchRetryAt || 0) < 15000) return;
+    B.launchRetryAt = Date.now(); B.deck = []; hapticOk(); return renderBuddyView(true);
+  }
   el.textContent = Math.floor(ms / 864e5);
   bLH.textContent = Math.floor(ms / 36e5) % 24; bLM.textContent = Math.floor(ms / 6e4) % 60; bLS.textContent = Math.floor(ms / 1e3) % 60;
 }
@@ -1956,7 +1982,7 @@ function bLaunchView(){
   if (!B.launchTimer) B.launchTimer = setInterval(bLaunchTick, 1000);
 }
 async function bBrowse(){
-  if (B.me.prelaunch && B.me.launchAt > Date.now()) return bLaunchView();
+  if (B.me.prelaunch) return bLaunchView();   // sunucunun söylediğine güvenilir (telefon saati ileri/geri olabilir)
   if (!bMine()) {
     bBody.innerHTML = `<div class="card bempty"><div class="e">👤</div><h2>Önce kendi kartını oluştur</h2>
       <p class="muted">Kartlara bakabilmek için ${bExamName()} kartını oluşturman gerekiyor. Böylece seni de bulabilirler.</p>
@@ -1968,7 +1994,11 @@ async function bBrowse(){
     B.loading = true; bBody.innerHTML = `<div class="bempty"><div class="e">🃏</div><p class="muted">Kartlar geliyor…</p></div>`;
     let r;
     try { r = await bapi("cards?exam=" + ex); }
-    catch(e){ B.loading = false; if (g === B.gen) bBody.innerHTML = bErrorBox(e); return; }
+    catch(e){
+      B.loading = false; if (g !== B.gen) return;
+      if (e.data?.prelaunch) { B.me.prelaunch = true; if (e.data.launchAt) B.me.launchAt = e.data.launchAt; return bLaunchView(); }   // açılmadan önce
+      bBody.innerHTML = bErrorBox(e); return;
+    }
     B.loading = false;
     if (g !== B.gen || ex !== mode || B.view !== "browse") return;   // geç gelen cevap: kullanıcı başka yere geçti
     B.deck = (Array.isArray(r.cards) ? r.cards : []).filter(c => !B.skippedIds.has(c.cid)); B.skipped = +r.skipped || 0;
@@ -2042,6 +2072,10 @@ function bReveal(random){
       if (e.data?.dailyLimit) { B.me.freeLeft = 0; return say(e.message); }
       if (e.data?.needCredits) return ask(e.data.invite ? e.message + " Davet sayfasına gidilsin mi?" : "Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
       if (e.status === 404 && cid) { bDrop(cid); if (B.view === "browse") bBrowse(); }   // rastgelede kimse yoksa sadece mesaj
+      if (e.status === 0) {   // bağlantı koptu/zaman aşımı: kart sunucuda açılmış olabilir → hak ve Açtıklarım sunucudan yenilenir
+        say(e.message + " Kart açıldıysa Açtıklarım bölümünde görünür.");
+        return bapi("me").then(m => { B.me = m; if (B.view !== "browse") renderBuddyView(); }).catch(() => {});
+      }
       say(e.message);
     } finally { B.busy = false; }
   }, () => { B.busy = false; });
@@ -2065,16 +2099,16 @@ function bShowContact(c){
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
   document.body.appendChild(ov);
 }
-async function bCopy(t){
+async function bCopy(t, label = "Kullanıcı adı"){
   try { await navigator.clipboard.writeText(t); say("Kopyalandı ✅"); }
-  catch(e){ say("Kopyalanamadı. Kullanıcı adı: " + t); }
+  catch(e){ say(`Kopyalanamadı. ${label}: ${t}`); }   // panoya erişilemezse elle kopyalansın
 }
 function bReport(cid, fromModal){
   if (document.querySelector('.bov[data-kind="report"]')) return;   // çift dokunuşta ikinci bildirim penceresi açılmasın
   const reasons = ["Uygunsuz fotoğraf", "Rahatsız edici davranış", "Sahte / yanıltıcı kart", "Telefon veya kişisel bilgi paylaşımı", "Diğer"];
   const ov = document.createElement("div"); ov.className = "bov"; ov.dataset.kind = "report";
   ov.innerHTML = `<div class="box" style="padding:16px"><h2 style="margin:0 0 6px">⚑ Kartı bildir</h2>
-    <p class="muted" style="margin:0 0 10px">Bildirimin yöneticiye iletilir. Bu kişiyle bir daha eşleşmezsin. ${B.me?.free ? "Kullandığın günlük hak geri gelmez." : "Hak iadesi yapılmaz."}</p>
+    <p class="muted" style="margin:0 0 10px">Bildirimin yöneticiye iletilir. Bu kişiyle bir daha eşleşmezsin. ${B.me?.free ? "Kart açarken kullandığın hak geri verilmez." : "Hak iadesi yapılmaz."}</p>
     <div class="stack">${reasons.map(r => `<button class="ghost" style="width:100%;text-align:left" data-r="${esc(r)}">${esc(r)}</button>`).join("")}</div>
     <button class="ghost" style="width:100%;margin-top:12px" data-cancel>Vazgeç</button></div>`;
   ov.onclick = async e => {
@@ -2296,7 +2330,7 @@ function bShop(){
       <div class="bar" style="margin:8px 0"><i style="width:${((inv.valid % inv.perCredit) / inv.perCredit) * 100}%"></i></div>
       ${`<p class="muted" style="margin:0 0 10px">Sonraki hakka ${toNext} geçerli davet kaldı${inv.rewarded ? ` · Davetten kazandığın: ${inv.rewarded} hak` : ""}</p>`}
       <div class="bcontact" style="font-size:13px">${esc(inv.link)}</div>
-      <div class="grid2" style="margin-top:10px"><button onclick="bShareInvite()">📤 Paylaş</button><button class="ghost" onclick="bCopy('${esc(inv.link)}')">Kopyala</button></div></div>`;
+      <div class="grid2" style="margin-top:10px"><button onclick="bShareInvite()">📤 Paylaş</button><button class="ghost" onclick="bCopy('${esc(inv.link)}', 'Davet linkin')">Kopyala</button></div></div>`;
   if (me.free) {
     bBody.innerHTML = `<div class="card bprice" style="margin-top:12px"><div style="font-size:40px">🎉</div><h2 style="margin:4px 0">Buddy şu an ücretsiz!</h2>
       ${me.freeDaily > 0
@@ -2345,7 +2379,7 @@ async function bBuy(){
   } catch(e){ btn.disabled = false; say(e.message); }
 }
 function bShareInvite(){
-  const text = "📚 KPSS & YKS Asistanı ile puanını hesapla, denemelerini takip et, çalışma arkadaşı bul! Benim davet linkim 👇";
+  const text = "📚 LGS, YKS, DGS, KPSS ve AGS'ye hazırlananlar için: netini hesapla, denemelerini takip et, çalışma arkadaşı bul! Benim davet linkim 👇";
   openTg(`https://t.me/share/url?url=${encodeURIComponent(B.me.invite.link)}&text=${encodeURIComponent(text)}`);
 }
 

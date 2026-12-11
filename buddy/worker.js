@@ -57,7 +57,7 @@ async function launchNotify(env) {
 
 export default {
   async scheduled(event, env, ctx) { ctx.waitUntil(launchNotify(env)); },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     try {
       if (req.method === "OPTIONS") return cors(new Response(null, { status: 204 }), req, env);
@@ -67,7 +67,7 @@ export default {
         try { return await telegramUpdate(req, env); } catch (e) { console.error("webhook", e); return new Response("ok"); }
       }
       if (url.pathname === "/setup") return await setup(url, env);
-      if (url.pathname.startsWith("/api/")) return cors(await api(req, env, url), req, env);
+      if (url.pathname.startsWith("/api/")) return cors(await api(req, env, url, ctx), req, env);
       return new Response("KPSS & YKS Asistanı Buddy sunucusu çalışıyor.");
     } catch (e) {
       console.error(e);
@@ -181,16 +181,40 @@ export function validContact(ctype, raw) {
   return { error: "İletişim türünü seç." };
 }
 // JPEG boyutunu oku (bulanık önizleme gerçekten küçük mü? içine okunur yazı gizlenmesin)
-export function jpegSize(dataUrl) {
-  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || ""); if (!m) return null;
-  const b = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0));
-  if (b[0] !== 0xFF || b[1] !== 0xD8) return null;
-  let i = 2;
-  while (i + 9 < b.length) {
-    if (b[i] !== 0xFF) { i++; continue; }
-    const mk = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
-    if (mk >= 0xC0 && mk <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(mk)) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8], bytes: b.length };
-    i += 2 + len;
+export function jpegSize(dataUrl, maxB64 = 230000) {
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || ""); if (!m || m[1].length > maxB64) return null;   // çok büyükse çözmeden reddet
+  let b; try { b = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)); } catch (e) { return null; }
+  const n = b.length;
+  if (n < 4 || b[0] !== 0xFF || b[1] !== 0xD8) return null;
+  let i = 2, sof = null;
+  while (i < n) {
+    if (b[i] !== 0xFF) return null;                      // bölümler bitişik olmalı (araya veri gizlenemez)
+    while (i < n && b[i + 1] === 0xFF) i++;              // dolgu baytları
+    const mk = b[i + 1]; i += 2;
+    if (mk === 0x01 || (mk >= 0xD0 && mk <= 0xD7)) continue;   // uzunluğu olmayan işaretler
+    if (mk === 0xD8 || mk === 0xD9 || mk === undefined) return null;
+    if (i + 1 >= n) return null;
+    const len = (b[i] << 8) | b[i + 1];
+    if (len < 2 || i + len > n) return null;
+    if (mk >= 0xC0 && mk <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(mk)) {
+      if (sof || len < 8) return null;                   // tek görüntü
+      sof = { h: (b[i + 3] << 8) | b[i + 4], w: (b[i + 5] << 8) | b[i + 6], bytes: n };
+    }
+    if (mk === 0xDA) {                                   // görüntü verisi: EOI dosyanın tam sonunda olmalı
+      if (!sof) return null;
+      let j = i + len;
+      while (j < n - 1) {
+        if (b[j] === 0xFF) {
+          const x = b[j + 1];
+          if (x === 0x00 || (x >= 0xD0 && x <= 0xD7)) { j += 2; continue; }
+          if (x === 0xD9) return j + 2 === n ? sof : null;   // EOI'den sonra hiçbir şey olamaz
+          return null;                                    // ikinci tarama / başka işaret (ilerlemeli JPEG kabul edilmez)
+        }
+        j++;
+      }
+      return null;
+    }
+    i += len;
   }
   return null;
 }
@@ -213,7 +237,7 @@ export function validateCard(body) {
   if (avatar && !AVATARS.has(avatar)) return { error: "Avatar hatalı." };
   let photo = null, blur = null;
   if (body.photo) {
-    const full = jpegSize(body.photo), small = jpegSize(body.photo_blur);
+    const full = jpegSize(body.photo), small = jpegSize(body.photo_blur, 9000);
     if (!full || full.bytes > 160000 || full.w > 800 || full.h > 800) return { error: "Fotoğraf çok büyük ya da hatalı." };
     // önizleme gerçekten küçük olmalı: hem boyut (≤32 px) hem dosya (≤6 KB) — içine veri gizlenemesin, listeler hafif kalsın
     if (!small || small.w > 32 || small.h > 32 || small.bytes > 6000) return { error: "Bulanık önizleme hatalı." };
@@ -247,7 +271,9 @@ const ownCard = (r) => r && ({ ...publicCard(r), goalRaw: JSON.parse(r.goal), sl
   photo: r.photo || null, published: !!r.published, hidden: !!r.hidden });
 
 /* ---------------- API ---------------- */
-async function api(req, env, url) {
+async function api(req, env, url, ctx) {
+  // arka plan işi: cevabı bekletmez (ör. kart sahibine Telegram bildirimi); test ortamında ctx yoksa beklenir
+  const later = (p) => ctx?.waitUntil ? ctx.waitUntil(p) : p;
   const auth = await verifyInitData(req.headers.get("x-init-data"), env.BOT_TOKEN);
   if (!auth) return err("Oturum doğrulanamadı. Uygulamayı Telegram içinden yeniden aç.", 401);
   const uid = auth.user.id;
@@ -408,7 +434,7 @@ async function api(req, env, url) {
         WHERE (SELECT COUNT(*) FROM reveals WHERE viewer = ?1 AND at >= ?4) < ?5`).bind(uid, card.cid, now, start, freeDaily(env)).run();
       const now2 = await env.DB.prepare("SELECT 1 FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
       if (res.meta.changes || now2) {
-        if (res.meta.changes) await notifyOwner(env, card, now);   // yeni açıldı (tekrar bakmada mesaj gitmez)
+        if (res.meta.changes) await later(notifyOwner(env, card, now));   // yeni açıldı (tekrar bakmada mesaj gitmez); cevap bekletilmez
         const left = Math.max(0, freeDaily(env) - await freeUsedToday(env, uid));
         return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: user.credits, freeLeft: left });
       }
@@ -422,12 +448,12 @@ async function api(req, env, url) {
       // hak yetmediyse az önce eklenen kayıt geri alınır → aynı kart için eşzamanlı isteklerde ne hata ne çift hak
       await env.DB.batch([
         env.DB.prepare("INSERT OR IGNORE INTO reveals (viewer, cid, at) VALUES (?1, ?2, ?3)").bind(uid, card.cid, now),
-        env.DB.prepare("UPDATE users SET credits = credits - 1 WHERE id = ?1 AND credits > 0 AND changes() > 0").bind(uid),
+        env.DB.prepare("UPDATE users SET credits = credits - 1 WHERE id = ?1 AND credits >= 1 AND changes() > 0").bind(uid),
         env.DB.prepare("DELETE FROM reveals WHERE viewer = ?1 AND cid = ?2 AND at = ?3 AND changes() = 0").bind(uid, card.cid, now),
       ]);
       const ok = await env.DB.prepare("SELECT at FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
       if (!ok) return err("Kart açma hakkın kalmadı.", 402, { needCredits: true });
-      if (ok.at === now) await notifyOwner(env, card, now);   // bu istekle yeni açıldı
+      if (ok.at === now) await later(notifyOwner(env, card, now));   // bu istekle yeni açıldı; cevap bekletilmez
     }
     const u2 = await getUser(env, uid);
     return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: u2.credits,
@@ -490,7 +516,7 @@ async function api(req, env, url) {
     await env.DB.prepare(`INSERT INTO activity (user_id, day, minutes, first_at) VALUES (?1, ?2, 0, ?4)
       ON CONFLICT(user_id, day) DO UPDATE SET
         first_at = COALESCE(first_at, ?4),
-        minutes = MAX(minutes, MIN(?3, (?4 - COALESCE(first_at, ?4)) / 60000))`)
+        minutes = MAX(minutes, MIN(?3, CAST((?4 - COALESCE(first_at, ?4)) / 60000 AS INTEGER)))`)
       .bind(uid, day, claimed, now).run();
     await checkReferral(env, user);
     return json({ ok: true });
@@ -509,8 +535,9 @@ async function checkReferral(env, user) {
   const res = await env.DB.batch([
     env.DB.prepare("UPDATE users SET ref_ok = 1 WHERE id = ?1 AND ref_ok = 0").bind(user.id),
     env.DB.prepare("UPDATE users SET ref_count = ref_count + 1 WHERE id = ?1 AND changes() > 0").bind(user.ref_by),
-    env.DB.prepare(`UPDATE users SET credits = credits + (ref_count / ?2 - ref_rewarded), ref_rewarded = ref_count / ?2
-      WHERE id = ?1 AND ref_count / ?2 > ref_rewarded`).bind(user.ref_by, REF_PER_CREDIT),
+    // CAST: D1 sayıyı ondalıklı bağlar → 4/5 = 0,8 olmasın; tam sayıya yuvarlanır (5 davet = 1 hak)
+    env.DB.prepare(`UPDATE users SET credits = credits + (CAST(ref_count / ?2 AS INTEGER) - ref_rewarded), ref_rewarded = CAST(ref_count / ?2 AS INTEGER)
+      WHERE id = ?1 AND banned = 0 AND CAST(ref_count / ?2 AS INTEGER) > ref_rewarded`).bind(user.ref_by, REF_PER_CREDIT),
   ]);
   if (res[2].meta.changes) await send(env, user.ref_by, `🎉 ${REF_PER_CREDIT} arkadaşın uygulamayı kullanmaya başladı. <b>1 Buddy kart açma hakkı</b> kazandın!`);
 }
