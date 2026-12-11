@@ -1084,11 +1084,12 @@ new MutationObserver((ms) => { for (const m of ms) { const b = m.target; if (b.t
   .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
 document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view]").forEach(b => b.onclick = () => {
   toggleExamMenu(null, false);
-  if (b.dataset.view === "buddy") { haptic("medium"); return openBuddy(); }
-  const wasBuddy = buddyOpen;
-  if (b.dataset.mode !== mode) bScrollY = 0;   // başka sınava geçiliyor: en üstten başla
-  if (wasBuddy) closeBuddy();
-  if (b.dataset.mode === mode && !wasBuddy) return;
+  // 💎 Buddy düğmesi: kapalıysa açar, açıksa kapatıp sınav sayfasına döner
+  if (b.dataset.view === "buddy") { haptic("medium"); if (buddyOpen) { closeBuddy(); return renderMode(); } return openBuddy(); }
+  // Buddy açıkken sınav değişirse Buddy'de kalınır, o sınavın kartları gösterilir
+  if (buddyOpen) { bScrollY = 0; return bSetExam(b.dataset.mode); }
+  if (b.dataset.mode === mode) return;
+  bScrollY = 0;   // başka sınava geçiliyor: en üstten başla
   mode = b.dataset.mode; store.set("mode", mode); haptic("medium"); renderMode();
 });
 
