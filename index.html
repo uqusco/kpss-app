@@ -1810,7 +1810,7 @@ const bOpt = (list, sel, ph) => `<option value="">${ph}</option>` + list.map(([v
 function bContactErr(type, raw){
   const v = String(raw || "").trim().replace(/^@+/, "");
   if (!v) return "";
-  if (/(\d[\s.\-()]*){7,}/.test(v)) return "Telefon numarası yazılamaz. Lütfen kullanıcı adını yaz.";
+  if ((v.match(/\d/g) || []).length >= 7) return "Kullanıcı adında telefon numarası olamaz (en fazla 6 rakam). Lütfen kullanıcı adını yaz.";
   if (type === "telegram" && !/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(v)) return "Telegram kullanıcı adı 5–32 karakter olmalı (harf, rakam, _), harfle başlamalı.";
   if (type === "whatsapp" && !/^(?=.*[A-Za-z])[A-Za-z0-9._]{3,35}$/.test(v)) return "WhatsApp kullanıcı adı 3–35 karakter olmalı (harf, rakam, . _).";
   return "";
@@ -1836,7 +1836,7 @@ function bRenderForm(){
     <div class="hint">⚠️ Güvenliğin için telefon numaranı yazma. ${f.ctype === "whatsapp" ? "WhatsApp'ta Ayarlar → Profil kısmından kullanıcı adı oluştur" : "Telegram'da Ayarlar → Kullanıcı adı kısmından kullanıcı adı oluştur"} ve sadece onu yaz. Kullanıcı adın sadece kartını açanlara görünür.</div>
     <label class="lbl">📍 İl ve ilçe</label>
     <div class="grid2"><select data-f="il">${bOpt(cities, f.il, "İl")}</select><select data-f="ilce" ${f.il ? "" : "disabled"}>${bOpt(ilceler, f.ilce, "İlçe")}</select></div>
-    <div class="hint">Sadece sana yakın kişileri önce göstermek için kullanılır, kimseye gösterilmez.</div>
+    <div class="hint">Sadece sana yakın kişileri önce göstermek için kullanılır, kimseye gösterilmez. Güvenlik için 7 günde bir değiştirilebilir.</div>
     <label class="check" style="margin-top:14px"><input type="checkbox" id="bConsent" ${f.consent ? "checked" : ""}> Kartımı yayınla. Kartımı açanlar fotoğrafımı ve kullanıcı adımı görebilir.</label>
     <div class="err" id="bFormErr">${esc(B.err)}</div>
     <div class="grid2" style="margin-top:12px">${mine ? `<button class="ghost" onclick="B.form=null;bMineView()">Vazgeç</button>` : "<span></span>"}<button id="bSave" onclick="bSave()">${mine ? "Kaydet" : "Kartımı yayınla"}</button></div></div>`;

@@ -10,10 +10,11 @@ CREATE TABLE IF NOT EXISTS users (
   ref_rewarded INTEGER NOT NULL DEFAULT 0, -- davetten verilen hak sayısı
   ref_code TEXT UNIQUE,                 -- davet linkindeki kod (kimlik yerine)
   banned INTEGER NOT NULL DEFAULT 0,
-  terms_at INTEGER                      -- kullanım koşullarını kabul zamanı
+  terms_at INTEGER,                     -- kullanım koşullarını kabul zamanı
+  loc TEXT, loc_at INTEGER              -- en son il|ilçe ve değişme zamanı (7 günde bir)
 );
 CREATE TABLE IF NOT EXISTS activity (
-  user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0,
+  user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, first_at INTEGER,
   PRIMARY KEY (user_id, day)
 );
 CREATE TABLE IF NOT EXISTS cards (
@@ -40,3 +41,6 @@ CREATE TABLE IF NOT EXISTS payments (
   charge_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, stars INTEGER NOT NULL, credits INTEGER NOT NULL,
   at INTEGER NOT NULL, refunded INTEGER NOT NULL DEFAULT 0
 );
+CREATE UNIQUE INDEX IF NOT EXISTS reports_once ON reports (reporter, cid);
+CREATE TABLE IF NOT EXISTS support (user_id INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS support_user ON support (user_id, at);
