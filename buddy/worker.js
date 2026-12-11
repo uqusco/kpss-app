@@ -10,7 +10,7 @@
 import DATA from "../buddy-data.json";
 
 const KPSS = new Map(DATA.kpss), AGS = new Map(DATA.ags);   // AGS: ÖSYM kılavuzundaki öğretmenlik alanları
-const EXAMS = ["kpss", "yks", "ags", "dgs"];
+const EXAMS = ["kpss", "yks", "ags", "dgs", "ales"];
 const GENDERS = ["k", "e"], GPREFS = ["all", "k", "e"];   // kadın/erkek; görmek istediği: fark etmez / kadın / erkek   // yks ve dgs: hedef = lisans bölümü (+ isteğe bağlı üniversite)
 const SLOTS = new Map(DATA.slots);
 const CITIES = new Map(DATA.cities.map(c => [c.n, new Set(c.d)]));
@@ -292,7 +292,7 @@ async function api(req, env, url, ctx) {
     const revealed = await env.DB.prepare(
       `SELECT c.*, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid JOIN users u ON u.id = c.user_id
        WHERE r.viewer = ?1 AND ${REVEALED_OK} ORDER BY r.at DESC LIMIT 200`).bind(uid, null, user.gender || null).all();
-    const byExam = { kpss: null, yks: null, ags: null, dgs: null };
+    const byExam = { kpss: null, yks: null, ags: null, dgs: null, ales: null };
     for (const c of cards.results) byExam[c.exam] = ownCard(c);
     return json({
       credits: user.credits, purchases: user.purchases, nextPack: packCredits(user), price: +env.STAR_PRICE || 250, priceNote: env.PRICE_NOTE || "",

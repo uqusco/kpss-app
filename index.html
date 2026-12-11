@@ -193,7 +193,7 @@ th{color:var(--hint);font-weight:500}
   <div class="seg" id="modeSeg">
     <div class="exdd"><button id="examPick" class="on" aria-haspopup="true" aria-expanded="false" onclick="toggleExamMenu(event)">📚 KPSS ▾</button>
       <div id="examMenu" class="exmenu" role="menu" aria-label="Sınav seç">
-        <button role="menuitem" data-mode="lgs">🎒 LGS <span class="exsub">8. sınıf</span></button><button role="menuitem" data-mode="yks">🎓 YKS</button><button role="menuitem" data-mode="dgs">🪜 DGS <span class="exsub">Dikey Geçiş</span></button><button role="menuitem" data-mode="kpss">📚 KPSS</button><button role="menuitem" data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button>
+        <button role="menuitem" data-mode="lgs">🎒 LGS <span class="exsub">8. sınıf</span></button><button role="menuitem" data-mode="yks">🎓 YKS</button><button role="menuitem" data-mode="dgs">🪜 DGS <span class="exsub">Dikey Geçiş</span></button><button role="menuitem" data-mode="kpss">📚 KPSS</button><button role="menuitem" data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button><button role="menuitem" data-mode="ales">🔬 ALES <span class="exsub">Lisansüstü</span></button>
       </div></div>
     <button data-view="buddy" class="buddybtn">💎 Buddy</button>
   </div>
@@ -672,6 +672,43 @@ const MODES = {
       { name:"Fen Bilimleri", group:"SAY", q:20, topics:[["Mevsimler ve İklim"], ["DNA ve Genetik Kod"], ["Basınç"], ["Madde ve Endüstri"], ["Basit Makineler"], ["Enerji Dönüşümleri ve Çevre Bilimi"], ["Elektrik Yükleri ve Elektrik Enerjisi"]]},
     ],
   },
+  /* Akademik Personel ve Lisansüstü Eğitimi Giriş Sınavı. Kaynak: ÖSYM 2026-ALES Başvuru Kılavuzu (1.3, 1.5, 3.1, 3.9)
+     ve ÖSYM 2027 sınav takvimi (ALES/1 18.04.2027, ALES/2 11.07.2027, ALES/3 28.11.2027). Puan o oturumun ortalama/standart
+     sapmasıyla 100'lük sisteme çevrilir → net gösterilir. ÖSYM konu listesi yayımlamaz (topicsNote). */
+  ales: {
+    title: "🔬 ALES Asistanı",
+    exams: [
+      { id: "ales1", name: "ALES 2027/1", date: "2027-04-18T00:00", noTime: true },
+      { id: "ales2", name: "ALES 2027/2", date: "2027-07-11T00:00", noTime: true },
+      { id: "ales3", name: "ALES 2027/3", date: "2027-11-28T00:00", noTime: true },
+    ],
+    tests: {
+      alesSay: ["Sayısal Testi", 50, "Sayısal", "ALES"], alesSoz: ["Sözel Testi", 50, "Sözel", "ALES"],
+    },
+    groups: { ALES: "ALES" },
+    types: {
+      ALES: { name: "ALES (100 soru)", netOnly: true, coef: { alesSay: 1, alesSoz: 1 },
+              // ÖSYM kılavuzu 3.9: ALES puan türleri ve test ağırlıkları
+              table: { cols: ["Sayısal Testi", "Sözel Testi"], rows: [["ALES Sayısal", "0,75", "0,25"], ["ALES Sözel", "0,25", "0,75"], ["ALES Eşit Ağırlık", "0,50", "0,50"]],
+                       note: "Ağırlıklar ÖSYM 2026 kılavuzundan. Netler önce o oturumdaki ortalama ve standart sapmaya göre standart puana (ort. 50, SS 10) çevrilir, bu ağırlıklarla birleştirilir, sonra 100'lük ALES puanına dönüştürülür." } },
+    },
+    defaultType: "ALES",
+    rule: "Kaydetmek için en az 1 net gerekir.",
+    note: "⚠️ 4 yanlış 1 doğruyu götürür. ALES puanı, o oturuma girenlerin ortalama ve standart sapmasına göre 100'lük sisteme çevrildiği için sınavdan önce kesin puan bilinemez; bu yüzden burada netlerini görürsün. ALES sonuçları açıklandığı tarihten itibaren 5 yıl geçerlidir. Bilgiler ÖSYM'nin 2026 kılavuzundandır; 2027 kılavuzu henüz yayımlanmadı.",
+    topicsNote: "ℹ️ ÖSYM, ALES için resmî konu listesi yayımlamaz; sınavda sayısal ve sözel akıl yürütme testleri vardır. Aşağıdaki başlıklar yaygın hazırlık kaynaklarındaki konulardır.",
+    dists: {
+      "ALES": { groups: ["ALES"], foot: "ALES: 100 soru (50 sayısal + 50 sözel) · 150 dakika. ÖSYM 2026 kılavuzu; 2027 kılavuzu henüz yayımlanmadı." },
+    },
+    subjects: [
+      { name:"Sayısal Testi", group:"ALES", q:50, topics:[
+        ["Temel Kavramlar ve Sayılar"],["Bölme-Bölünebilme, EBOB-EKOK"],["Rasyonel ve Ondalık Sayılar"],["Üslü ve Köklü Sayılar"],
+        ["Oran-Orantı, Denklem Çözme"],["Problemler (Sayı, Yaş, Yüzde, Kâr-Zarar, Hız, İşçi)"],["Kümeler ve Fonksiyonlar"],
+        ["Permütasyon, Kombinasyon, Olasılık"],["Sayısal Mantık"],["Tablo ve Grafik Yorumlama"],
+        ["Geometri: Açılar ve Üçgenler"],["Geometri: Dörtgenler, Çember ve Daire"],["Geometri: Analitik Geometri ve Katı Cisimler"]]},
+      { name:"Sözel Testi", group:"ALES", q:50, topics:[
+        ["Sözcükte Anlam"],["Cümlede Anlam"],["Paragrafta Anlam"],["Sözel Mantık"]]},
+    ],
+  },
 };
 
 const QUOTES = [
@@ -783,7 +820,8 @@ const SYNC = {
   goal: "reg", goal_yks: "reg", goal_ags: "reg", goal_dgs: "reg", goal_lgs: "reg",
   best: "reg", best_yks: "reg", best_ags: "reg", best_dgs: "reg", best_lgs: "reg", pomo: "reg",
   topics: "map", topics_yks: "map", topics_ags: "map", topics_dgs: "map", topics_lgs: "map", attempts: "map",
-  plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map", plans_lgs: "map",
+  plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map", plans_lgs: "map", plans_ales: "map", topics_ales: "map",
+  exam_ales: "reg", ptype_ales: "reg", goal_ales: "reg", best_ales: "reg", log_ales: "cnt",
   log: "cnt", log_yks: "cnt", log_ags: "cnt", log_dgs: "cnt", log_lgs: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
 };
 const SYNC_KEYS = Object.keys(SYNC);
@@ -838,7 +876,7 @@ const CONV = {
     },
   },
 };
-const conv = (k) => CONV[k.replace(/_(yks|ags|dgs|lgs)$/, "")];
+const conv = (k) => CONV[k.replace(/_(yks|ags|dgs|lgs|ales)$/, "")];
 const dayOfItem = (ik) => ik.split("|")[0];
 
 const store = {
@@ -1098,7 +1136,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 
 /* ---------- Geri sayım ---------- */
 function currentExam(){
-  const ex = M().exams, sel = store.get(key("exam"), { id: ex[0].id });
+  const ex = M().exams, sel = store.get(key("exam"), { id: (ex.find(e => new Date(e.date) > new Date()) || ex[0]).id });
   return ex.find(e => e.id===sel.id) || ex[0];
 }
 function toggleExamEdit(){
@@ -1306,6 +1344,10 @@ function calc(){
       placeLine.innerHTML = `🎓 ÖBP: <b>${fmt(obp, 2)}</b> → her DGS puanına <b>+${fmt(obp * 0.6, 2)}</b> eklenir (ÖBP × 0,6).`
         + `<br><span class="muted">Önceki yıl DGS ile bir programa yerleştiysen kılavuza göre ÖBP'n 0,45 katsayısıyla çarpılır; bu durumda katkı farklıdır.</span>`;
     }
+  } else if (t.table) {   // ALES: puan türleri ve test ağırlıkları (resmî kılavuz)
+    allScores.innerHTML = `<table><tr><th>Puan türü</th>${t.table.cols.map(x => `<th style="text-align:right">${x}</th>`).join("")}</tr>` +
+      t.table.rows.map(r => `<tr><td>${r[0]}</td>${r.slice(1).map(v => `<td style="text-align:right">${v}</td>`).join("")}</tr>`).join("") +
+      `</table><p class="muted" style="margin:6px 0 0">${t.table.note}</p>`;
   } else if (t.weights) {   // AGS: hangi testin puanda ne kadar ağırlığı olduğunu göster (ÖSYM kılavuzu)
     // AGS: "P1 ağırlığı %20"; LGS: "Katsayı ×4" (her biri kendi resmî kılavuzundan)
     allScores.innerHTML = `<table><tr><th>Test</th><th style="text-align:right">Net</th><th style="text-align:right">${t.weightHead || "P1 ağırlığı"}</th></tr>` +
@@ -1578,6 +1620,7 @@ function fixedTasks(d){
     : mode === "ags" ? { id: "para", title: "15 paragraf + 15 eğitim bilimleri sorusu", sub: "AGS · her gün" }
     : mode === "dgs" ? { id: "para", title: "15 paragraf + 15 problem sorusu", sub: "DGS · her gün" }
     : mode === "lgs" ? { id: "para", title: "15 paragraf + 10 matematik sorusu", sub: "LGS · her gün" }
+    : mode === "ales" ? { id: "para", title: "15 paragraf + 15 problem sorusu", sub: "ALES · her gün" }
     : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" }];
   t.push(d.getDay() === 0 ? { id: "deneme", title: "1 deneme çöz ve kaydet", sub: "Pazar · haftalık deneme" }
                           : { id: "tekrar", title: "Dünün yanlışlarını tekrar et", sub: "15 dk · kısa tekrar" });
@@ -1899,7 +1942,7 @@ function bSetExam(e){
 function bGo(v){ B.view = v; B.err = ""; B.gen++; haptic(); window.scrollTo(0, 0); renderBuddyView(v === "browse" && !B.deck.length); }
 const bExamName = () => mode.toUpperCase();
 const bGenderText = (g) => g === "k" ? "👩 Kadın" : g === "e" ? "👨 Erkek" : "";
-const bBolumGoal = () => mode === "yks" || mode === "dgs";   // hedef = lisans bölümü (+ isteğe bağlı üniversite)
+const bBolumGoal = () => mode === "yks" || mode === "dgs" || mode === "ales";   // hedef = lisans bölümü (+ isteğe bağlı üniversite)
 const bMine = () => B.me?.cards?.[mode] || null;
 
 async function renderBuddyView(refresh){
