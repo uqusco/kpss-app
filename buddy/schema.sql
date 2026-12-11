@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
   ref_code TEXT UNIQUE,                 -- davet linkindeki kod (kimlik yerine)
   banned INTEGER NOT NULL DEFAULT 0,
   terms_at INTEGER,                     -- kullanım koşullarını kabul zamanı
-  loc TEXT, loc_at INTEGER              -- en son il|ilçe ve değişme zamanı (7 günde bir)
+  loc TEXT, loc_at INTEGER,             -- en son il|ilçe ve değişme zamanı (7 günde bir)
+  gender TEXT,                          -- k | e (bir kez seçilir, değiştirilemez)
+  gpref TEXT NOT NULL DEFAULT 'all'     -- all | same (sadece kendi cinsiyetim: iki yönlü)
 );
 CREATE TABLE IF NOT EXISTS activity (
   user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, first_at INTEGER,
@@ -30,6 +32,7 @@ CREATE TABLE IF NOT EXISTS cards (
   published INTEGER NOT NULL DEFAULT 1,
   hidden INTEGER NOT NULL DEFAULT 0,            -- yönetici tarafından kaldırıldı
   created INTEGER NOT NULL, updated INTEGER NOT NULL,
+  gender TEXT,                                  -- kart sahibinin cinsiyeti (gösterim ve süzme için)
   UNIQUE (user_id, exam)
 );
 CREATE INDEX IF NOT EXISTS cards_browse ON cards (exam, published, hidden);

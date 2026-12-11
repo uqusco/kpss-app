@@ -10,7 +10,8 @@
 import DATA from "../buddy-data.json";
 
 const KPSS = new Map(DATA.kpss), AGS = new Map(DATA.ags);   // AGS: ÖSYM kılavuzundaki öğretmenlik alanları
-const EXAMS = ["kpss", "yks", "ags", "dgs"];   // yks ve dgs: hedef = lisans bölümü (+ isteğe bağlı üniversite)
+const EXAMS = ["kpss", "yks", "ags", "dgs"];
+const GENDERS = ["k", "e"], GPREFS = ["all", "same"];   // kadın/erkek; herkes / sadece kendi cinsiyetim   // yks ve dgs: hedef = lisans bölümü (+ isteğe bağlı üniversite)
 const SLOTS = new Map(DATA.slots);
 const CITIES = new Map(DATA.cities.map(c => [c.n, new Set(c.d)]));
 const UNIS = new Set(DATA.unis), BOLUM = new Set(DATA.bolumler), AVATARS = new Set(DATA.avatars), HOURS = new Set(DATA.hours);
@@ -171,13 +172,19 @@ export function validateCard(body) {
   }
   const keep = !photo && body.keepPhoto === true;   // düzenlemede mevcut fotoğraf korunuyor
   if (!photo && !avatar && !keep) return { error: "Bir fotoğraf ya da avatar seç." };
+  if (!GENDERS.includes(body.gender)) return { error: "Cinsiyetini seç." };
+  if (!GPREFS.includes(body.gpref)) return { error: "Kimlerin kartlarını görmek istediğini seç." };
   if (body.consent !== true) return { error: "Kartını yayınlamak için onay kutusunu işaretle." };
-  return { keep, card: { exam, goal, slot: body.slot, hours: +body.hours, ctype: body.ctype, contact: c.v, il: body.il, ilce: body.ilce, avatar, photo, blur } };
+  return { keep, card: { exam, goal, slot: body.slot, hours: +body.hours, ctype: body.ctype, contact: c.v, il: body.il, ilce: body.ilce, avatar, photo, blur,
+    gender: body.gender, gpref: body.gpref } };
 }
 const publicCard = (r) => ({
   cid: r.cid, exam: r.exam, goal: goalLabel(r.exam, JSON.parse(r.goal)), slot: SLOTS.get(r.slot) || "", hours: r.hours,
-  ctype: r.ctype, avatar: r.avatar || "", blur: r.photo_blur || null, hasPhoto: !!r.photo,
+  ctype: r.ctype, avatar: r.avatar || "", blur: r.photo_blur || null, hasPhoto: !!r.photo, gender: r.gender || null,
 });
+// cinsiyet tercihi iki yönlü: kart sahibi "sadece kendi cinsiyetim" dediyse kartı sadece o cinsiyete görünür,
+// bakan kişi "sadece kendi cinsiyetim" dediyse sadece o cinsiyetin kartlarını görür. (?G = bakanın cinsiyeti, ?P = bakanın tercihi)
+const GENDER_SQL = (G, P) => `(u.gpref = 'all' OR c.gender = ${G}) AND (${P} = 'all' OR c.gender = ${G})`;
 const ownCard = (r) => r && ({ ...publicCard(r), goalRaw: JSON.parse(r.goal), slotKey: r.slot, contact: r.contact, il: r.il, ilce: r.ilce,
   photo: r.photo || null, published: !!r.published, hidden: !!r.hidden });
 
@@ -205,6 +212,7 @@ async function api(req, env, url) {
       free: isFree(env), freeDaily: freeDaily(env), freeLeft: isFree(env) ? Math.max(0, freeDaily(env) - await freeUsedToday(env, uid)) : 0,
       termsAccepted: !!user.terms_at,
       loc: user.loc ? { il: user.loc.split("|")[0], ilce: user.loc.split("|")[1] } : null,   // kişinin KENDİ konumu (yeni kart formu için)
+      gender: user.gender || null, gpref: user.gpref || "all",
       invite: { code: user.ref_code, link: `${env.APP_LINK}?startapp=r_${user.ref_code}`, valid: user.ref_count, pending: pending.n,
         perCredit: REF_PER_CREDIT, rewarded: user.ref_rewarded },
       cards: byExam,
@@ -224,17 +232,21 @@ async function api(req, env, url) {
       const days = Math.ceil((LOC_COOLDOWN - (now - user.loc_at)) / DAY);
       return err(`İl/ilçeni ${days} gün sonra tekrar değiştirebilirsin.`, 429, { locLocked: true });
     }
+    // cinsiyet bir kez seçilir, sonra değiştirilemez (biri kendini başka cinsiyette gösterip "sadece kızlar" kartlarına bakamasın)
+    if (user.gender && user.gender !== c.gender)
+      return err("Cinsiyet sonradan değiştirilemez. Yanlışlık olduysa bota /support yaz.", 409, { genderLocked: true });
     if (user.loc !== loc) await env.DB.prepare("UPDATE users SET loc = ?, loc_at = ? WHERE id = ?").bind(loc, now, uid).run();
+    await env.DB.prepare("UPDATE users SET gender = COALESCE(gender, ?1), gpref = ?2 WHERE id = ?3").bind(c.gender, c.gpref, uid).run();
     if (ex) {
       // keep: yeni fotoğraf gönderilmedi, eskisi korunur
       await env.DB.prepare(`UPDATE cards SET goal=?1, slot=?2, hours=?3, ctype=?4, contact=?5, il=?6, ilce=?7, avatar=?8,
         photo_blur = CASE WHEN ?9 = 1 THEN photo_blur ELSE ?10 END, photo = CASE WHEN ?9 = 1 THEN photo ELSE ?11 END,
-        published = 1, updated = ?12 WHERE cid = ?13`)
-        .bind(JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, v.keep ? 1 : 0, c.blur, c.photo, now, ex.cid).run();
+        published = 1, updated = ?12, gender = ?14 WHERE cid = ?13`)
+        .bind(JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, v.keep ? 1 : 0, c.blur, c.photo, now, ex.cid, c.gender).run();
     } else {
-      await env.DB.prepare(`INSERT INTO cards (cid, user_id, exam, goal, slot, hours, ctype, contact, il, ilce, avatar, photo_blur, photo, published, created, updated)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
-        .bind(rid(12), uid, c.exam, JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, c.blur, c.photo, now, now).run();
+      await env.DB.prepare(`INSERT INTO cards (cid, user_id, exam, goal, slot, hours, ctype, contact, il, ilce, avatar, photo_blur, photo, published, created, updated, gender)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
+        .bind(rid(12), uid, c.exam, JSON.stringify(c.goal), c.slot, c.hours, c.ctype, c.contact, c.il, c.ilce, c.avatar, c.blur, c.photo, now, now, c.gender).run();
     }
     const row = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ? AND exam = ?").bind(uid, c.exam).first();
     return json({ card: ownCard(row) });
@@ -263,8 +275,9 @@ async function api(req, env, url) {
         AND c.cid NOT IN (SELECT cid FROM skips WHERE viewer = ?2 AND at > ?3)
         AND c.user_id NOT IN (SELECT b FROM blocks WHERE a = ?2)
         AND c.user_id NOT IN (SELECT a FROM blocks WHERE b = ?2)
+        AND ${GENDER_SQL("?6", "?7")}
       ORDER BY (c.il = ?4 AND c.ilce = ?5) DESC, (c.il = ?4) DESC, random()
-      LIMIT 20`).bind(exam, uid, now - SKIP_DAYS * DAY, mine.il, mine.ilce).all();
+      LIMIT 20`).bind(exam, uid, now - SKIP_DAYS * DAY, mine.il, mine.ilce, user.gender || null, user.gpref || "all").all();
     const skipped = await env.DB.prepare(`SELECT COUNT(*) n FROM skips s JOIN cards c ON c.cid = s.cid WHERE s.viewer = ? AND c.exam = ? AND s.at > ?`)
       .bind(uid, exam, now - SKIP_DAYS * DAY).first();
     return json({ cards: rows.results.map(publicCard), skipped: skipped.n });
@@ -280,8 +293,11 @@ async function api(req, env, url) {
   }
 
   if (path === "reveal" && method === "POST") {
+    // cinsiyet tercihi açarken de geçerli: listede görünmeyen kart kimliği bilinerek açılamaz (önceden açılmışsa tekrar görülebilir)
     const card = await env.DB.prepare(`SELECT c.* FROM cards c JOIN users u ON u.id = c.user_id
-      WHERE c.cid = ? AND c.hidden = 0 AND c.published = 1 AND u.banned = 0`).bind(body.cid || "").first();
+      WHERE c.cid = ?1 AND c.hidden = 0 AND c.published = 1 AND u.banned = 0
+        AND (${GENDER_SQL("?2", "?3")} OR EXISTS (SELECT 1 FROM reveals WHERE viewer = ?4 AND cid = c.cid))`)
+      .bind(body.cid || "", user.gender || null, user.gpref || "all", uid).first();
     if (!card) return err("Bu kart artık yayında değil.", 404);
     if (card.user_id === uid) return err("Kendi kartını açamazsın.");
     const blocked = await env.DB.prepare("SELECT 1 FROM blocks WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)").bind(uid, card.user_id).first();
