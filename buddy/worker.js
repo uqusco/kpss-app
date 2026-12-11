@@ -10,7 +10,7 @@
 import DATA from "../buddy-data.json";
 
 const KPSS = new Map(DATA.kpss), AGS = new Map(DATA.ags);   // AGS: ÖSYM kılavuzundaki öğretmenlik alanları
-const EXAMS = ["kpss", "yks", "ags"];
+const EXAMS = ["kpss", "yks", "ags", "dgs"];   // yks ve dgs: hedef = lisans bölümü (+ isteğe bağlı üniversite)
 const SLOTS = new Map(DATA.slots);
 const CITIES = new Map(DATA.cities.map(c => [c.n, new Set(c.d)]));
 const UNIS = new Set(DATA.unis), BOLUM = new Set(DATA.bolumler), AVATARS = new Set(DATA.avatars), HOURS = new Set(DATA.hours);
@@ -198,7 +198,7 @@ async function api(req, env, url) {
     const pending = await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 0 AND first_seen > ?").bind(uid, now - REF_WINDOW).first();
     const revealed = await env.DB.prepare(
       "SELECT c.*, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid WHERE r.viewer = ? AND c.hidden = 0 ORDER BY r.at DESC LIMIT 200").bind(uid).all();
-    const byExam = { kpss: null, yks: null, ags: null };
+    const byExam = { kpss: null, yks: null, ags: null, dgs: null };
     for (const c of cards.results) byExam[c.exam] = ownCard(c);
     return json({
       credits: user.credits, purchases: user.purchases, nextPack: packCredits(user), price: +env.STAR_PRICE || 250, priceNote: env.PRICE_NOTE || "",

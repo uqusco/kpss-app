@@ -194,7 +194,7 @@ th{color:var(--hint);font-weight:500}
   <div class="seg" id="modeSeg">
     <div class="exdd"><button id="examPick" class="on" aria-haspopup="true" aria-expanded="false" onclick="toggleExamMenu(event)">📚 KPSS ▾</button>
       <div id="examMenu" class="exmenu" role="menu">
-        <button data-mode="kpss">📚 KPSS</button><button data-mode="yks">🎓 YKS</button><button data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button>
+        <button data-mode="kpss">📚 KPSS</button><button data-mode="yks">🎓 YKS</button><button data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button><button data-mode="dgs">🪜 DGS <span class="exsub">Dikey Geçiş</span></button>
       </div></div>
     <button data-view="buddy" class="buddybtn">💎 Buddy</button>
   </div>
@@ -205,7 +205,7 @@ th{color:var(--hint);font-weight:500}
   <div class="card" id="bNotice" style="display:none"></div>
   <div id="bApp">
     <div class="bhead">
-      <div class="seg" id="bExamSeg" aria-label="Hangi sınavın kartları"><button data-e="kpss">KPSS</button><button data-e="yks">YKS</button><button data-e="ags">AGS</button></div>
+      <div class="seg" id="bExamSeg" aria-label="Hangi sınavın kartları"><button data-e="kpss">KPSS</button><button data-e="yks">YKS</button><button data-e="ags">AGS</button><button data-e="dgs">DGS</button></div>
       <span class="pill bcredit" id="bCredit" onclick="bGo('shop')">💎 0 hak</span>
     </div>
     <div class="seg bsub" id="bSub">
@@ -279,6 +279,9 @@ th{color:var(--hint);font-weight:500}
       <div><label>Diploma notu (50–100, isteğe bağlı)</label><input type="text" inputmode="decimal" id="diploma" placeholder="örn. 85,40" maxlength="6"></div>
       <label class="check"><input type="checkbox" id="obpHalf"> Geçen yıl bir programa yerleştim (okul puanı yarım eklenir)</label>
     </div>
+    <div id="dgsBox" class="stack" style="margin-top:12px;display:none">
+      <div><label>Önlisans not ortalaman (100'lük sistem, isteğe bağlı)</label><input type="text" inputmode="decimal" id="dgsNot" placeholder="örn. 72,50" maxlength="6"></div>
+    </div>
   </div>
   <div class="card">
     <div class="result">
@@ -310,6 +313,7 @@ th{color:var(--hint);font-weight:500}
       <h2 style="margin:0">✅ Konu Takibi</h2>
       <span class="pill" id="topicPct">%0</span>
     </div>
+    <p class="muted" id="topicNote" style="display:none;margin:8px 0 0"></p>
     <div class="bar" style="margin:10px 0 4px"><i id="topicBar" style="width:0"></i></div>
     <div id="topicList"></div>
   </div>
@@ -599,6 +603,43 @@ const MODES = {
         ["222 sayılı İlköğretim ve Eğitim Kanunu"],["7528 sayılı Öğretmenlik Mesleği Kanunu"]]},
     ],
   },
+
+  /* Dikey Geçiş Sınavı. Kaynak: ÖSYM 2026-DGS Başvuru Kılavuzu (1.3, 3.1, 4.1–4.3, Tablo-A), 2026-DGS temel soru kitapçığı
+     ve ÖSYM 2027 sınav takvimi. Standart puanlar o yılın ortalama/standart sapmasıyla hesaplanır; ÖSYM bunları yayımlamadığı
+     için kesin puan hesaplanamaz → net gösterilir (netOnly). ÖSYM konu listesi yayımlamaz: konular yaygın hazırlık
+     kaynaklarındaki başlıklardır (topicsNote ile kullanıcıya söylenir), konu başına soru sayısı verilmez. */
+  dgs: {
+    title: "🪜 DGS Asistanı",
+    exams: [
+      { id: "dgs", name: "DGS 2027", date: "2027-07-18T00:00", noTime: true },
+    ],
+    tests: {
+      dgsSay: ["Sayısal Bölüm", 50, "Sayısal", "DGS"], dgsSoz: ["Sözel Bölüm", 50, "Sözel", "DGS"],
+    },
+    groups: { DGS: "DGS" },
+    types: {
+      DGS: { name: "DGS (100 soru)", netOnly: true, minEach: 1, dgs: true, coef: { dgsSay: 1, dgsSoz: 1 },
+             rule: "ÖSYM, iki bölümün her birinden en az 1 net yapmayan adaya DGS puanı hesaplamaz. Kaydetmek için iki bölümden de en az 1 net gerekir." },
+    },
+    defaultType: "DGS",
+    rule: "ÖSYM, iki bölümün her birinden en az 1 net yapmayan adaya DGS puanı hesaplamaz.",
+    note: "⚠️ 4 yanlış 1 doğruyu götürür. DGS puanı, o yıl sınava girenlerin ortalama ve standart sapmasına göre hesaplanan standart puanlar ile ÖBP'den oluşur; bu değerler sınavdan önce bilinemediği için burada netlerini görürsün. Bilgiler ÖSYM'nin 2026 kılavuzundandır; 2027 kılavuzu henüz yayımlanmadı.",
+    topicsNote: "ℹ️ ÖSYM, DGS için resmî konu listesi yayımlamaz; sınavda sadece Sayısal ve Sözel bölüm vardır. Aşağıdaki başlıklar yaygın hazırlık kaynaklarındaki konulardır.",
+    dists: {
+      "DGS": { groups: ["DGS"], foot: "DGS: 100 soru (50 sayısal + 50 sözel) · 135 dakika. ÖSYM 2026 kılavuzu; 2027 kılavuzu henüz yayımlanmadı." },
+    },
+    subjects: [
+      { name:"Sayısal Bölüm", group:"DGS", q:50, topics:[
+        ["Temel Kavramlar ve Sayılar"],["Bölme-Bölünebilme, EBOB-EKOK"],["Rasyonel ve Ondalık Sayılar"],["Üslü ve Köklü Sayılar"],
+        ["Basit Eşitsizlikler ve Mutlak Değer"],["Çarpanlara Ayırma, Oran-Orantı"],["Denklem Çözme"],
+        ["Problemler (Sayı, Yaş, Yüzde, Kâr-Zarar, Hız, İşçi)"],["Kümeler ve Fonksiyonlar"],["Permütasyon, Kombinasyon, Olasılık"],
+        ["Sayısal Mantık"],["Tablo ve Grafik Yorumlama"],
+        ["Geometri: Açılar ve Üçgenler"],["Geometri: Dörtgenler ve Çokgenler"],["Geometri: Çember ve Daire"],
+        ["Geometri: Analitik Geometri"],["Geometri: Katı Cisimler"]]},
+      { name:"Sözel Bölüm", group:"DGS", q:50, topics:[
+        ["Sözcükte Anlam"],["Cümlede Anlam"],["Paragrafta Anlam"],["Anlatım Bozuklukları"],["Dil Bilgisi"],["Sözel Mantık"]]},
+    ],
+  },
 };
 
 const QUOTES = [
@@ -670,10 +711,11 @@ const isDay = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k);
    Birleştirme sıra/tekrar bağımsızdır: cihazlar ne zaman eşitlenirse eşitlensin aynı sonuca varır.
    Saat: zaman = max(cihaz saati, görülen en büyük zaman + 1) — saati geri olan cihazın yeni değişikliği de kazanır. */
 const SYNC = {
-  mode: "reg", exam: "reg", exam_yks: "reg", exam_ags: "reg", ptype: "reg", ptype_yks: "reg", ptype_ags: "reg",
-  goal: "reg", goal_yks: "reg", goal_ags: "reg", best: "reg", best_yks: "reg", best_ags: "reg", pomo: "reg",
-  topics: "map", topics_yks: "map", topics_ags: "map", attempts: "map", plans: "map", plans_yks: "map", plans_ags: "map",
-  log: "cnt", log_yks: "cnt", log_ags: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
+  mode: "reg", exam: "reg", exam_yks: "reg", exam_ags: "reg", exam_dgs: "reg", ptype: "reg", ptype_yks: "reg", ptype_ags: "reg", ptype_dgs: "reg",
+  goal: "reg", goal_yks: "reg", goal_ags: "reg", goal_dgs: "reg", best: "reg", best_yks: "reg", best_ags: "reg", best_dgs: "reg", pomo: "reg",
+  topics: "map", topics_yks: "map", topics_ags: "map", topics_dgs: "map", attempts: "map",
+  plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map",
+  log: "cnt", log_yks: "cnt", log_ags: "cnt", log_dgs: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
 };
 const SYNC_KEYS = Object.keys(SYNC);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch(e){ return null; } };
@@ -725,7 +767,7 @@ const CONV = {
     },
   },
 };
-const conv = (k) => CONV[k.replace(/_(yks|ags)$/, "")];
+const conv = (k) => CONV[k.replace(/_(yks|ags|dgs)$/, "")];
 const dayOfItem = (ik) => ik.split("|")[0];
 
 const store = {
@@ -1117,9 +1159,10 @@ function groupNets(nets){
 function scoreFor(typeKey){
   const t = M().types[typeKey], nets = usedTests(t).map(netOf);
   const N = Object.fromEntries(nets.map(n => [n.id, n.net]));
-  if (t.netOnly) {   // AGS/ÖABT: puan sınavdan önce hesaplanamaz, toplam net gösterilir
+  if (t.netOnly) {   // AGS/ÖABT/DGS: puan sınavdan önce hesaplanamaz, toplam net gösterilir
     const total = nets.reduce((a, n) => a + n.net, 0);
-    return { nets, raw: total >= 1 ? total : null };
+    const ok = t.minEach ? nets.every(n => n.net >= t.minEach) : total >= 1;   // DGS: her bölümden en az 1 net
+    return { nets, raw: ok ? total : null };
   }
   let ok;
   if (mode === "kpss") ok = Object.values(groupNets(nets)).every(v => v >= 1);
@@ -1164,6 +1207,21 @@ function calc(){
     }).join("");
     allScores.innerHTML = `<table><tr><th>Tüm puanların</th><th style="text-align:right">Ham</th><th style="text-align:right">${bonus ? "Yerleştirme" : ""}</th></tr>${rows}</table>
       <p class="muted" style="margin:6px 0 0">Diğer türler için o türün testlerini de doldur (puan türünü değiştirince girdiklerin kalır).</p>`;
+  } else if (t.dgs) {   // DGS: ÖSYM kılavuzu Tablo-A katsayıları + ÖBP katkısı (resmî formül)
+    const c = (v) => String(v).replace(".", ",");
+    allScores.innerHTML = `<table><tr><th>Puan türü</th><th style="text-align:right">Sayısal</th><th style="text-align:right">Sözel</th><th style="text-align:right">ÖBP</th></tr>` +
+      [["DGS-SAY", 3, 0.6], ["DGS-SÖZ", 0.6, 3], ["DGS-EA", 1.8, 1.8]].map(([n, a, b]) => `<tr><td>${n}</td><td style="text-align:right">${c(a)}</td><td style="text-align:right">${c(b)}</td><td style="text-align:right">0,6</td></tr>`).join("") +
+      `</table><p class="muted" style="margin:6px 0 0">Katsayılar ÖSYM 2026 kılavuzu Tablo-A'dan; netlerin önce o yılın ortalama ve standart sapmasına göre standart puana (ort. 50, SS 10) çevrilir, sonra bu katsayılarla çarpılır.</p>`;
+    const s = String(dgsNot.value || "").trim().replace(",", "."), nv = s === "" ? null : +s;
+    if (nv === null) placeLine.innerHTML = "";
+    else if (!(nv > 0 && nv <= 100)) placeLine.innerHTML = `<span style="color:var(--danger)">⚠ Not ortalaması 100'lük sistemde 0 ile 100 arasında olmalı.</span>`;
+    // 4'lük not: dönüşümü biz yapmıyoruz, 100'lük karşılığını istiyoruz (yanlış ÖBP göstermemek için)
+    else if (nv <= 4) placeLine.innerHTML = `<span style="color:var(--danger)">⚠ 4'lük not girmişsin gibi görünüyor. 100'lük karşılığını yaz (kılavuza göre bütün not sistemleri doğru orantıyla 100'lüğe çevrilir).</span>`;
+    else {
+      const obp = Math.max(50, nv) * 0.8;   // kılavuz 4.2: 50'nin altı 50 sayılır, × 0,8 (40–80)
+      placeLine.innerHTML = `🎓 ÖBP: <b>${fmt(obp, 2)}</b> → her DGS puanına <b>+${fmt(obp * 0.6, 2)}</b> eklenir (ÖBP × 0,6).`
+        + `<br><span class="muted">Önceki yıl DGS ile bir programa yerleştiysen kılavuza göre ÖBP'n 0,45 katsayısıyla çarpılır; bu durumda katkı farklıdır.</span>`;
+    }
   } else if (t.weights) {   // AGS: hangi testin puanda ne kadar ağırlığı olduğunu göster (ÖSYM kılavuzu)
     allScores.innerHTML = `<table><tr><th>Test</th><th style="text-align:right">Net</th><th style="text-align:right">P1 ağırlığı</th></tr>` +
       nets.map(n => `<tr><td>${esc(M().tests[n.id][2])}</td><td style="text-align:right"><b>${fmt(n.net, 2)}</b></td><td style="text-align:right" class="muted">%${t.weights[n.id]}</td></tr>`).join("") +
@@ -1171,6 +1229,7 @@ function calc(){
   } else allScores.innerHTML = "";
 }
 diploma.oninput = () => { store.set("diploma", diploma.value); calc(); };
+dgsNot.oninput = () => { store.set("dgsNot", dgsNot.value); calc(); };
 obpHalf.onchange = () => { store.set("obpHalf", obpHalf.checked); calc(); };
 
 // Denemeleri oku; ilk sürümde ders netleri [doğru, yanlış] dizisi olarak tutuluyordu, onları yeni biçime çevir
@@ -1244,6 +1303,7 @@ function renderDist(k){
 /* ---------- Konu takibi ---------- */
 function renderTopics(){
   const subjects = M().subjects, done = store.get(key("topics"), {});
+  topicNote.textContent = M().topicsNote || ""; topicNote.style.display = M().topicsNote ? "" : "none";   // resmî liste değilse söyle
   let all = 0, ok = 0;
   topicList.innerHTML = subjects.map((s,si)=>{
     const c = s.topics.filter((_,ti)=>done[si+"_"+ti]).length;
@@ -1277,7 +1337,7 @@ function renderAttempts(){
   attSeg.querySelectorAll("button").forEach(b => b.onclick = () => { attType[mode] = b.dataset.t; haptic(); renderAttempts(); });
   attTitle.textContent = `📈 ${mode.toUpperCase()}${sel && tname(sel) !== mode.toUpperCase() ? " " + tname(sel) : ""} Deneme Gelişimi`;
   stCount.textContent = list.length;
-  const netOnly = !!M().types[sel]?.netOnly;
+  const netOnly = sel ? !!M().types[sel]?.netOnly : Object.values(M().types).every(t => t.netOnly);   // deneme yoksa sınava göre
   stLastL.textContent = netOnly ? "Son net" : "Son puan"; stBestL.textContent = netOnly ? "En yüksek net" : "En yüksek";
   if (!list.length){
     chart.innerHTML = `<p class="muted">Henüz ${mode.toUpperCase()} denemesi yok. Puan sekmesinde hesaplayıp "Denemeye kaydet"e bas.</p>`;
@@ -1431,6 +1491,7 @@ function autoTopics(k, meta, exclude = []){
 function fixedTasks(d){
   const t = [mode === "kpss" ? { id: "para", title: "20 paragraf sorusu", sub: "Türkçe · her gün" }
     : mode === "ags" ? { id: "para", title: "15 paragraf + 15 eğitim bilimleri sorusu", sub: "AGS · her gün" }
+    : mode === "dgs" ? { id: "para", title: "15 paragraf + 15 problem sorusu", sub: "DGS · her gün" }
     : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" }];
   t.push(d.getDay() === 0 ? { id: "deneme", title: "1 deneme çöz ve kaydet", sub: "Pazar · haftalık deneme" }
                           : { id: "tekrar", title: "Dünün yanlışlarını tekrar et", sub: "15 dk · kısa tekrar" });
@@ -1664,6 +1725,7 @@ function renderMode(){
   ptype.value = M().types[saved] ? saved : M().defaultType;
   vals = store.get(key("vals"), {});
   obpBox.style.display = mode === "yks" ? "block" : "none";
+  dgsBox.style.display = Object.values(M().types).some(t => t.dgs) ? "block" : "none";
   scoreNote.textContent = M().note;
   // AGS'de puan değil net hesaplanır; soru sayıları "son yılların ortalaması" değil kılavuzdaki ağırlıklardan
   const netOnlyMode = Object.values(M().types).every(t => t.netOnly);
@@ -1674,7 +1736,7 @@ function renderMode(){
   renderBannerAd(ADS);   // reklam banner'ı seçili sınava göre
 }
 function initAll(){
-  diploma.value = store.get("diploma", ""); obpHalf.checked = store.get("obpHalf", false);
+  diploma.value = store.get("diploma", ""); obpHalf.checked = store.get("obpHalf", false); dgsNot.value = store.get("dgsNot", "");
   renderPomoStats(); pomoDraw(); renderMode();
 }
 initAll();
@@ -1734,6 +1796,7 @@ document.querySelectorAll("#bExamSeg button").forEach(b => b.onclick = () => {
 });
 function bGo(v){ B.view = v; B.err = ""; B.gen++; haptic(); window.scrollTo(0, 0); renderBuddyView(v === "browse" && !B.deck.length); }
 const bExamName = () => mode.toUpperCase();
+const bBolumGoal = () => mode === "yks" || mode === "dgs";   // hedef = lisans bölümü (+ isteğe bağlı üniversite)
 const bMine = () => B.me?.cards?.[mode] || null;
 
 async function renderBuddyView(refresh){
@@ -1928,7 +1991,7 @@ function bEdit(fresh){
   const other = Object.entries(B.me?.cards || {}).find(([e, c]) => e !== mode && c)?.[1], loc = B.me?.loc || (other ? { il: other.il, ilce: other.ilce } : null);
   B.form = m ? { goal: { ...m.goalRaw }, slot: m.slotKey, hours: m.hours, ctype: m.ctype, contact: m.contact, il: m.il, ilce: m.ilce,
       avatar: m.avatar, photo: null, photo_blur: null, keepPhoto: !!m.photo, preview: m.photo, consent: true }
-    : { goal: mode === "yks" ? { b: "", u: "" } : { k: "" }, slot: other?.slotKey || "", hours: other?.hours || 0,
+    : { goal: bBolumGoal() ? { b: "", u: "" } : { k: "" }, slot: other?.slotKey || "", hours: other?.hours || 0,
       ctype: other?.ctype || "telegram", contact: other?.contact || "", il: loc?.il || "", ilce: loc?.ilce || "",
       avatar: "", photo: null, photo_blur: null, keepPhoto: false, preview: null, consent: false };
   if (!fresh) bRenderForm();
@@ -1950,6 +2013,7 @@ function bRenderForm(){
     : mode === "ags"
     ? `<label class="lbl">🎯 Öğretmenlik alanın</label><select data-f="k">${bOpt(BD.ags, f.goal.k, "Alanını seç")}</select>`
     : `<label class="lbl">🎯 Hedef bölüm</label><select data-f="b">${bOpt(BD.bolumler.map(x => [x, x]), f.goal.b, "Bölüm seç")}</select>
+    ${mode === "dgs" ? `<div class="hint">DGS'de tercih edebileceğin bölümler önlisans alanına göre sınırlıdır (ÖSYM DGS kılavuzu).</div>` : ""}
        <label class="lbl">🏛️ Hedef üniversite (isteğe bağlı)</label><select data-f="u">${bOpt(BD.unis.map(x => [x, x]), f.goal.u, "Fark etmez")}</select>`;
   const cErr = bContactErr(f.ctype, f.contact);
   bBody.innerHTML = `<div class="card bform"><h2>${mine ? "✏️ Kartını düzenle" : "👤 " + bExamName() + " kartını oluştur"}</h2>
@@ -2023,7 +2087,7 @@ async function bSave(){
   const body = { exam: mode, goal: f.goal, slot: f.slot, hours: f.hours, ctype: f.ctype, contact: f.contact, il: f.il, ilce: f.ilce,
     avatar: f.avatar, consent: f.consent };
   if (!f.avatar) { if (f.photo) { body.photo = f.photo; body.photo_blur = f.photo_blur; } else if (f.keepPhoto) body.keepPhoto = true; }
-  const local = (mode === "yks" ? !f.goal.b : !f.goal.k) ? "Hedefini seç." : !f.slot ? "Ne zaman çalıştığını seç." : !f.hours ? "Günde kaç saat çalıştığını seç."
+  const local = (bBolumGoal() ? !f.goal.b : !f.goal.k) ? "Hedefini seç." : !f.slot ? "Ne zaman çalıştığını seç." : !f.hours ? "Günde kaç saat çalıştığını seç."
     : !f.contact ? "Kullanıcı adını yaz." : bContactErr(f.ctype, f.contact) || (!f.il || !f.ilce ? "İl ve ilçeni seç." : "")
     || (!f.avatar && !f.photo && !f.keepPhoto ? "Bir fotoğraf ya da avatar seç." : !f.consent ? "Kartını yayınlamak için onay kutusunu işaretle." : "");
   if (local) { B.err = local; bFormErr.textContent = local; return; }
