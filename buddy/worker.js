@@ -9,7 +9,8 @@
    ALLOWED_ORIGINS, APP_LINK, TG_API (test için) */
 import DATA from "../buddy-data.json";
 
-const KPSS = new Map(DATA.kpss);
+const KPSS = new Map(DATA.kpss), AGS = new Map(DATA.ags);   // AGS: ÖSYM kılavuzundaki öğretmenlik alanları
+const EXAMS = ["kpss", "yks", "ags"];
 const SLOTS = new Map(DATA.slots);
 const CITIES = new Map(DATA.cities.map(c => [c.n, new Set(c.d)]));
 const UNIS = new Set(DATA.unis), BOLUM = new Set(DATA.bolumler), AVATARS = new Set(DATA.avatars), HOURS = new Set(DATA.hours);
@@ -117,6 +118,7 @@ async function freeUsedToday(env, uid) {
 /* ---------------- kart doğrulama ---------------- */
 function goalLabel(exam, goal) {
   if (exam === "kpss") return KPSS.get(goal.k) || "";
+  if (exam === "ags") return AGS.get(goal.k) || "";
   return goal.u ? `${goal.b} – ${goal.u}` : goal.b;
 }
 // kullanıcı adında toplam 7 ya da daha fazla rakam varsa telefon numarası sayılır (araya _ . - konarak gizlenmesin)
@@ -144,9 +146,10 @@ export function jpegSize(dataUrl) {
 }
 export function validateCard(body) {
   const exam = body.exam;
-  if (exam !== "kpss" && exam !== "yks") return { error: "Sınav türü hatalı." };
+  if (!EXAMS.includes(exam)) return { error: "Sınav türü hatalı." };
   let goal;
   if (exam === "kpss") { if (!KPSS.has(body.goal?.k)) return { error: "Hedefini listeden seç." }; goal = { k: body.goal.k }; }
+  else if (exam === "ags") { if (!AGS.has(body.goal?.k)) return { error: "Öğretmenlik alanını listeden seç." }; goal = { k: body.goal.k }; }
   else {
     if (!BOLUM.has(body.goal?.b)) return { error: "Bölümünü listeden seç." };
     if (body.goal.u && !UNIS.has(body.goal.u)) return { error: "Üniversiteyi listeden seç." };
@@ -195,7 +198,7 @@ async function api(req, env, url) {
     const pending = await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 0 AND first_seen > ?").bind(uid, now - REF_WINDOW).first();
     const revealed = await env.DB.prepare(
       "SELECT c.*, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid WHERE r.viewer = ? AND c.hidden = 0 ORDER BY r.at DESC LIMIT 200").bind(uid).all();
-    const byExam = { kpss: null, yks: null };
+    const byExam = { kpss: null, yks: null, ags: null };
     for (const c of cards.results) byExam[c.exam] = ownCard(c);
     return json({
       credits: user.credits, purchases: user.purchases, nextPack: packCredits(user), price: +env.STAR_PRICE || 250, priceNote: env.PRICE_NOTE || "",
@@ -249,7 +252,7 @@ async function api(req, env, url) {
   }
 
   if (path === "cards" && method === "GET") {
-    if (exam !== "kpss" && exam !== "yks") return err("Sınav türü hatalı.");
+    if (!EXAMS.includes(exam)) return err("Sınav türü hatalı.");
     const mine = await env.DB.prepare("SELECT il, ilce, published FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).first();
     if (!mine) return err("Kartlara bakmak için önce kendi kartını oluştur.", 409, { needCard: true });
     const rows = await env.DB.prepare(`

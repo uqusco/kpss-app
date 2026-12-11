@@ -135,6 +135,12 @@ th{color:var(--hint);font-weight:500}
 .adbanner{display:flex;gap:12px;align-items:center;cursor:pointer}
 .adbanner img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none}
 /* Buddy */
+.exdd{position:relative;flex:1.3;display:flex}
+.exdd #examPick{flex:1}
+.exmenu{display:none;position:absolute;top:calc(100% + 6px);left:0;min-width:100%;z-index:60;background:var(--bg);border-radius:12px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.22)}
+.exmenu.open{display:block}
+#modeSeg .exmenu button{display:block;width:100%;text-align:left;padding:11px 12px;white-space:nowrap}
+.exsub{font-size:12px;font-weight:500;opacity:.7;margin-left:4px}
 #modeSeg .buddybtn.on{background:linear-gradient(135deg,#7b5cff,#2481cc);color:#fff}
 #buddyView{padding:4px 12px 24px}
 .bhead{display:flex;gap:8px;align-items:center;margin-top:6px}
@@ -186,8 +192,10 @@ th{color:var(--hint);font-weight:500}
   <h1 id="appTitle">📚 KPSS Asistanı</h1>
   <p id="hello">Puan hesapla, sınava kalan süreyi takip et, konularını bitir.</p>
   <div class="seg" id="modeSeg">
-    <button data-mode="kpss">KPSS</button>
-    <button data-mode="yks">YKS</button>
+    <div class="exdd"><button id="examPick" class="on" aria-haspopup="true" aria-expanded="false" onclick="toggleExamMenu(event)">📚 KPSS ▾</button>
+      <div id="examMenu" class="exmenu" role="menu">
+        <button data-mode="kpss">📚 KPSS</button><button data-mode="yks">🎓 YKS</button><button data-mode="ags">🍎 AGS <span class="exsub">Öğretmenlik</span></button>
+      </div></div>
     <button data-view="buddy" class="buddybtn">💎 Buddy</button>
   </div>
 </header>
@@ -197,7 +205,7 @@ th{color:var(--hint);font-weight:500}
   <div class="card" id="bNotice" style="display:none"></div>
   <div id="bApp">
     <div class="bhead">
-      <div class="seg" id="bExamSeg"><button data-e="kpss">KPSS kartları</button><button data-e="yks">YKS kartları</button></div>
+      <div class="seg" id="bExamSeg" aria-label="Hangi sınavın kartları"><button data-e="kpss">KPSS</button><button data-e="yks">YKS</button><button data-e="ags">AGS</button></div>
       <span class="pill bcredit" id="bCredit" onclick="bGo('shop')">💎 0 hak</span>
     </div>
     <div class="seg bsub" id="bSub">
@@ -256,8 +264,8 @@ th{color:var(--hint);font-weight:500}
 <!-- ============ PUAN ============ -->
 <section class="tab" id="tab-puan">
   <div class="card">
-    <h2>🧮 Puan Hesaplama</h2>
-    <label>Puan türü</label>
+    <h2 id="scoreHead">🧮 Puan Hesaplama</h2>
+    <label id="ptypeLbl">Puan türü</label>
     <select id="ptype" onchange="onTypeChange()"></select>
     <div id="inBox" style="display:none;margin-top:10px">
       <label>Netleri nasıl gireceksin?</label>
@@ -295,7 +303,7 @@ th{color:var(--hint);font-weight:500}
     <h2>📊 Soru Dağılımı</h2>
     <div class="seg" id="distSeg" style="margin-bottom:10px"></div>
     <div id="distBars"></div>
-    <p class="muted" style="margin:8px 0 0">Sayılar son yılların ortalamasıdır, her sınavda ±1–2 soru değişebilir.</p>
+    <p class="muted" style="margin:8px 0 0" id="distNote">Sayılar son yılların ortalamasıdır, her sınavda ±1–2 soru değişebilir.</p>
   </div>
   <div class="card">
     <div class="row" style="justify-content:space-between">
@@ -314,8 +322,8 @@ th{color:var(--hint);font-weight:500}
     <div class="seg" id="attSeg" style="margin-bottom:10px;display:none"></div>
     <div id="chart"></div>
     <div class="grid2" style="margin-top:8px">
-      <div><div class="muted">Son puan</div><b id="stLast">—</b></div>
-      <div><div class="muted">En yüksek</div><b id="stBest">—</b></div>
+      <div><div class="muted" id="stLastL">Son puan</div><b id="stLast">—</b></div>
+      <div><div class="muted" id="stBestL">En yüksek</div><b id="stBest">—</b></div>
       <div><div class="muted">Ortalama net</div><b id="stAvg">—</b></div>
       <div><div class="muted">Deneme sayısı</div><b id="stCount">0</b></div>
     </div>
@@ -547,11 +555,55 @@ const MODES = {
       { name:"AYT Din Kültürü", group:"AYT", q:6, topics:[["Dünya ve Ahiret"],["Kur'an'a Göre Hz. Muhammed"],["İnançla İlgili Meseleler"],["Yahudilik, Hristiyanlık & Diğer Dinler"]]},
     ],
   },
+
+  /* MEB Akademi Giriş Sınavı. Kaynak: ÖSYM 2026 MEB-AGS Kılavuzu (3.1, 3.10, Tablo-1) ve ÖSYM 2027 sınav takvimi.
+     Soru sayıları kılavuzdaki "yaklaşık ağırlık" yüzdelerinin 80 soruya karşılığıdır (%18,75→15, %7,5→6, %37,5→30, %10→8).
+     AGS puanı, o yıl sınava girenlerin ortalama ve standart sapmasıyla hesaplandığından sınavdan önce kesin puan
+     hesaplanamaz: bu yüzden burada puan değil NET hesaplanır (netOnly). */
+  ags: {
+    title: "🍎 AGS Asistanı",
+    exams: [
+      { id: "ags",  name: "MEB-AGS 2027",          date: "2027-05-08T00:00", noTime: true },
+      { id: "oabt", name: "MEB-AGS ÖABT 2027",     date: "2027-05-09T00:00", noTime: true },
+    ],
+    tests: {
+      agsSoz: ["Sözel Yetenek", 15, "Sözel", "AGS"], agsSay: ["Sayısal Yetenek", 15, "Sayısal", "AGS"],
+      agsTar: ["Tarih", 6, "Tarih", "AGS"], agsCog: ["Türkiye Coğrafyası", 6, "Coğrafya", "AGS"],
+      agsEb: ["Eğitim Bilimleri ve Türk Millî Eğitim Sistemi", 30, "Eğitim Bil.", "AGS"], agsMev: ["Mevzuat", 8, "Mevzuat", "AGS"],
+      oabt: ["ÖABT (Alan Bilgisi)", 50, "ÖABT"],
+    },
+    groups: { AGS: "AGS" },
+    types: {
+      AGS:  { name: "AGS (80 soru)", netOnly: true, coef: { agsSoz: 1, agsSay: 1, agsTar: 1, agsCog: 1, agsEb: 1, agsMev: 1 },
+              // ÖSYM kılavuzu: MEB-AGS-P1 puanında testlerin ağırlıkları (%)
+              weights: { agsSoz: 20, agsSay: 20, agsTar: 15, agsCog: 10, agsEb: 25, agsMev: 10 } },
+      OABT: { name: "ÖABT (50 soru)", netOnly: true, coef: { oabt: 1 },
+              rule: "ÖSYM, ÖABT'de en az 1 net yapmayan adaya ÖABT puanı (dolayısıyla P2 puanı) hesaplamaz. Kaydetmek için en az 1 net gerekir." },
+    },
+    defaultType: "AGS",
+    rule: "ÖSYM, AGS'de en az 1 net yapmayan adaya hiçbir puan hesaplamaz. Kaydetmek için en az 1 net gerekir.",
+    note: "⚠️ 4 yanlış 1 doğruyu götürür. AGS puanı, o yıl sınava girenlerin ortalama ve standart sapmasına göre hesaplandığı için sınavdan önce kesin puan bilinemez; bu yüzden burada netlerini görürsün. Puan türleri: P1 sadece AGS; P2 (ÖABT'li alanlar) AGS %50 + ÖABT %50; P3 (yabancı dil öğretmenliği) AGS %50 + YDS/e-YDS %50. Bilgiler ÖSYM'nin 2026 kılavuzundandır; 2027 kılavuzu henüz yayımlanmadı.",
+    dists: {
+      "AGS": { groups: ["AGS"], foot: "AGS: 80 soru · 110 dakika (ÖABT: 50 soru · alanına göre 70 ya da 90 dakika). Soru sayıları ÖSYM 2026 kılavuzundaki yaklaşık ağırlıklardan; 2027 kılavuzu henüz yayımlanmadı." },
+    },
+    subjects: [
+      { name:"Sözel Yetenek", group:"AGS", q:15, topics:[["Sözcükte Anlam"],["Cümlede Anlam"],["Anlatımın Oluşması"],["Paragrafta Anlam"],["Sözel Mantık"]]},
+      { name:"Sayısal Yetenek", group:"AGS", q:15, topics:[["Temel Matematik"],["Grafik ve Tablo Yorumlama"],["Mantıksal Muhakeme Problemleri"]]},
+      { name:"Tarih", group:"AGS", q:6, topics:[["Osmanlı Öncesi Türk Devletleri Tarihi"],["Osmanlı Tarihi"],["Atatürk İlkeleri ve İnkılap Tarihi"],["Çağdaş Türk ve Dünya Tarihi"]]},
+      { name:"Türkiye Coğrafyası", group:"AGS", q:6, topics:[["Türkiye Fiziki Coğrafyası"],["Türkiye Beşerî ve Ekonomik Coğrafyası"]]},
+      { name:"Eğitim Bilimleri ve Türk Millî Eğitim Sistemi", group:"AGS", q:30, topics:[
+        ["Eğitimin Tarihî, Felsefi, Toplumsal, Ekonomik ve Politik Temelleri"],["Öğretim Yöntem ve Teknikleri"],["Sınıf Yönetimi"],
+        ["Program Okuryazarlığı"],["Eğitimde Ölçme ve Değerlendirme"],["Öğrenme Psikolojisi"],["Gelişim Psikolojisi"],["Rehberlik"],
+        ["Eğitim ve Öğretim Teknolojileri"],["Türk Millî Eğitim Sisteminin Genel Yapısı"],["Türkiye Yüzyılı Maarif Modeli"]]},
+      { name:"Mevzuat", group:"AGS", q:8, topics:[["T.C. Anayasası (1982)"],["İnsan Hakları Hukuku"],["1739 sayılı Millî Eğitim Temel Kanunu"],
+        ["222 sayılı İlköğretim ve Eğitim Kanunu"],["7528 sayılı Öğretmenlik Mesleği Kanunu"]]},
+    ],
+  },
 };
 
 const QUOTES = [
   "Bugün çalıştığın her saat, hedefine bir adım daha.",
-  "Paragraf her gün 20 soru: Türkçenin yarısı orada.",
+  "Her gün biraz paragraf: okuma hızın sınavda zaman kazandırır.",
   "Az ama her gün. Disiplin motivasyonu yener.",
   "Deneme çözmek kadar, yanlışları analiz etmek de önemli.",
   "Ezber değil bağlantı kur: konular birbirini tamamlar.",
@@ -618,10 +670,10 @@ const isDay = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k);
    Birleştirme sıra/tekrar bağımsızdır: cihazlar ne zaman eşitlenirse eşitlensin aynı sonuca varır.
    Saat: zaman = max(cihaz saati, görülen en büyük zaman + 1) — saati geri olan cihazın yeni değişikliği de kazanır. */
 const SYNC = {
-  mode: "reg", exam: "reg", exam_yks: "reg", ptype: "reg", ptype_yks: "reg", goal: "reg", goal_yks: "reg",
-  best: "reg", best_yks: "reg", pomo: "reg",
-  topics: "map", topics_yks: "map", attempts: "map", plans: "map", plans_yks: "map",
-  log: "cnt", log_yks: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
+  mode: "reg", exam: "reg", exam_yks: "reg", exam_ags: "reg", ptype: "reg", ptype_yks: "reg", ptype_ags: "reg",
+  goal: "reg", goal_yks: "reg", goal_ags: "reg", best: "reg", best_yks: "reg", best_ags: "reg", pomo: "reg",
+  topics: "map", topics_yks: "map", topics_ags: "map", attempts: "map", plans: "map", plans_yks: "map", plans_ags: "map",
+  log: "cnt", log_yks: "cnt", log_ags: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
 };
 const SYNC_KEYS = Object.keys(SYNC);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch(e){ return null; } };
@@ -673,7 +725,7 @@ const CONV = {
     },
   },
 };
-const conv = (k) => CONV[k.replace(/_yks$/, "")];
+const conv = (k) => CONV[k.replace(/_(yks|ags)$/, "")];
 const dayOfItem = (ik) => ik.split("|")[0];
 
 const store = {
@@ -895,7 +947,14 @@ const store = {
 let mode = store.get("mode", "kpss");
 const M = () => MODES[mode];
 const key = (k) => mode === "kpss" ? k : `${k}_${mode}`;   // KPSS eski kayıtlarla uyumlu kalsın
-document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => {
+function toggleExamMenu(e, open){
+  if (e) e.stopPropagation();
+  const o = open ?? !examMenu.classList.contains("open");
+  examMenu.classList.toggle("open", o); examPick.setAttribute("aria-expanded", o); if (o) haptic();
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".exdd")) toggleExamMenu(null, false); });
+document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view]").forEach(b => b.onclick = () => {
+  toggleExamMenu(null, false);
   if (b.dataset.view === "buddy") { haptic("medium"); return openBuddy(); }
   const wasBuddy = buddyOpen;
   if (b.dataset.mode !== mode) bScrollY = 0;   // başka sınava geçiliyor: en üstten başla
@@ -936,7 +995,8 @@ function tick(){
   lastDay = nowDay;
   const ex = currentExam(), target = new Date(ex.date);
   examName.textContent = ex.name;
-  examDateTxt.textContent = target.toLocaleString("tr-TR",{dateStyle:"full",timeStyle:"short"}) + (ex.tentative ? " · 📌 tahmini tarih" : "");
+  examDateTxt.textContent = ex.noTime ? target.toLocaleDateString("tr-TR", { dateStyle: "full" }) + " · saati henüz açıklanmadı (sınav gününe kalan süre)"
+    : target.toLocaleString("tr-TR",{dateStyle:"full",timeStyle:"short"}) + (ex.tentative ? " · 📌 tahmini tarih" : "");
   const ms = Math.max(0, target - new Date());
   const d = Math.floor(ms/864e5), h = Math.floor(ms/36e5)%24, m = Math.floor(ms/6e4)%60, s = Math.floor(ms/1e3)%60;
   cdD.textContent=d; cdH.textContent=h; cdM.textContent=m; cdS.textContent=s;
@@ -1057,6 +1117,10 @@ function groupNets(nets){
 function scoreFor(typeKey){
   const t = M().types[typeKey], nets = usedTests(t).map(netOf);
   const N = Object.fromEntries(nets.map(n => [n.id, n.net]));
+  if (t.netOnly) {   // AGS/ÖABT: puan sınavdan önce hesaplanamaz, toplam net gösterilir
+    const total = nets.reduce((a, n) => a + n.net, 0);
+    return { nets, raw: total >= 1 ? total : null };
+  }
   let ok;
   if (mode === "kpss") ok = Object.values(groupNets(nets)).every(v => v >= 1);
   else {
@@ -1076,8 +1140,9 @@ function obpBonus(){
 function calc(){
   const { nets, raw } = scoreFor(ptype.value), t = curType();
   netTotal.textContent = fmt(nets.reduce((a,n)=>a+n.net,0), 2);
-  scoreLbl.textContent = `${ptype.value === "SOZ" ? "SÖZ" : ptype.value === "DIL" ? "DİL" : ptype.value} (${t.year} verisi)`;
-  scoreVal.textContent = raw === null ? "—" : fmt(raw, 5);
+  scoreLbl.parentElement.style.display = t.netOnly ? "none" : "";
+  scoreLbl.textContent = t.netOnly ? "" : `${tname(ptype.value)} (${t.year} verisi)`;
+  scoreVal.textContent = raw === null || t.netOnly ? "—" : fmt(raw, 5);
   const bonus = obpBonus();
   const dv = diplomaVal(), badDip = mode === "yks" && dv !== null && !(dv >= 50 && dv <= 100);
   placeLine.innerHTML = badDip ? `<span style="color:var(--danger)">⚠ Diploma notu 50 ile 100 arasında olmalı.</span>`
@@ -1089,7 +1154,7 @@ function calc(){
   for (const g in groups) { const el = document.getElementById("gsum_" + g); if (el) el.textContent = g in gn ? `· ${fmt(gn[g], 2)} net` : ""; }
   netBreak.innerHTML = Object.keys(groups).filter(g => g in gn).map(g => `<b style="color:var(--text)">${groups[g]}: ${fmt(gn[g], 2)} net</b>`).join(" · ")
     + (Object.keys(groups).some(g => g in gn) ? "<br>" : "") + nets.map(n=>`${n.name}: <b>${fmt(n.net,2)}</b> net (${n.d}D / ${n.y}Y / ${n.b}B)${n.err?` <span style="color:var(--danger)">⚠ soru sayısını (${n.q}) aşıyor</span>`:''}`).join("<br>")
-    + (any && raw === null ? `<br><span style="color:var(--danger)">⚠ ${M().rule}</span>` : "");
+    + (any && raw === null ? `<br><span style="color:var(--danger)">⚠ ${curType().rule || M().rule}</span>` : "");
   // YKS: tüm puan türlerini birlikte göster
   if (mode === "yks") {
     const rows = Object.entries(M().types).map(([k, tt]) => {
@@ -1099,6 +1164,10 @@ function calc(){
     }).join("");
     allScores.innerHTML = `<table><tr><th>Tüm puanların</th><th style="text-align:right">Ham</th><th style="text-align:right">${bonus ? "Yerleştirme" : ""}</th></tr>${rows}</table>
       <p class="muted" style="margin:6px 0 0">Diğer türler için o türün testlerini de doldur (puan türünü değiştirince girdiklerin kalır).</p>`;
+  } else if (t.weights) {   // AGS: hangi testin puanda ne kadar ağırlığı olduğunu göster (ÖSYM kılavuzu)
+    allScores.innerHTML = `<table><tr><th>Test</th><th style="text-align:right">Net</th><th style="text-align:right">P1 ağırlığı</th></tr>` +
+      nets.map(n => `<tr><td>${esc(M().tests[n.id][2])}</td><td style="text-align:right"><b>${fmt(n.net, 2)}</b></td><td style="text-align:right" class="muted">%${t.weights[n.id]}</td></tr>`).join("") +
+      `</table><p class="muted" style="margin:6px 0 0">Ağırlıklar ÖSYM kılavuzundan. Ağırlığı yüksek testteki her net puana daha çok etki eder.</p>`;
   } else allScores.innerHTML = "";
 }
 diploma.oninput = () => { store.set("diploma", diploma.value); calc(); };
@@ -1126,7 +1195,7 @@ function groupedS(s){
 let lastSave = 0, lastSig = "";
 function saveAttempt(){
   const { nets, raw } = scoreFor(ptype.value);
-  if (raw === null) { say(M().rule); return; }
+  if (raw === null) { say(curType().rule || M().rule); return; }
   const s = Object.fromEntries(nets.map(n => [n.id, +n.net.toFixed(2)]));   // ders ders netler
   const sig = JSON.stringify([mode, ptype.value, s, attName.value.trim()]);
   if (sig === lastSig && Date.now() - lastSave < 5000) { say("Bu deneme az önce kaydedildi."); return; }   // çift basış
@@ -1145,13 +1214,14 @@ function saveAttempt(){
 }
 function shareScore(){
   const { nets, raw } = scoreFor(ptype.value);
-  if (raw === null) { say(M().rule); return; }
+  if (raw === null) { say(curType().rule || M().rule); return; }
   const lbl = curType().name.split(" – ")[0], groups = M().groups || {}, gn = groupNets(nets);
   // grup toplamı sadece birden fazla dersten oluşuyorsa yazılır (GY-GK toplam girişte tekrar olmasın)
   const multi = g => nets.filter(n => M().tests[n.id][3] === g).length > 1;
   const totals = Object.keys(groups).filter(g => g in gn && multi(g)).map(g => `${groups[g]}: ${fmt(gn[g], 2)} net`).join(" · ");
-  const text = `📊 ${mode.toUpperCase()} ${lbl} sonucum\n` + (totals ? totals + "\n" : "") + nets.map(n=>`• ${n.name}: ${fmt(n.net,2)} net`).join("\n")
-    + `\n🎯 ${lbl} puanı: ${fmt(raw, 5)}\n\nSen de hesapla, uygulama linki yukarıda ☝️`;
+  const only = curType().netOnly, tn = tname(ptype.value), M_ = mode.toUpperCase();
+  const text = `📊 ${only ? (tn === M_ ? M_ : M_ + " " + tn) : M_ + " " + lbl} sonucum\n` + (totals ? totals + "\n" : "") + nets.map(n=>`• ${n.name}: ${fmt(n.net,2)} net`).join("\n")
+    + (only ? `\n🎯 Toplam net: ${fmt(raw, 2)}` : `\n🎯 ${lbl} puanı: ${fmt(raw, 5)}`) + `\n\nSen de hesapla, uygulama linki yukarıda ☝️`;
   openTg(`https://t.me/share/url?url=${encodeURIComponent(CONFIG.APP_LINK)}&text=${encodeURIComponent(text)}`);
 }
 
@@ -1205,8 +1275,10 @@ function renderAttempts(){
   attSeg.style.display = types.length > 1 ? "flex" : "none";
   attSeg.innerHTML = types.map(t => `<button class="${t === sel ? "on" : ""}" data-t="${t}">${tname(t)} (${modeList.filter(a => a.p === t).length})</button>`).join("");
   attSeg.querySelectorAll("button").forEach(b => b.onclick = () => { attType[mode] = b.dataset.t; haptic(); renderAttempts(); });
-  attTitle.textContent = `📈 ${mode.toUpperCase()}${sel ? " " + tname(sel) : ""} Deneme Gelişimi`;
+  attTitle.textContent = `📈 ${mode.toUpperCase()}${sel && tname(sel) !== mode.toUpperCase() ? " " + tname(sel) : ""} Deneme Gelişimi`;
   stCount.textContent = list.length;
+  const netOnly = !!M().types[sel]?.netOnly;
+  stLastL.textContent = netOnly ? "Son net" : "Son puan"; stBestL.textContent = netOnly ? "En yüksek net" : "En yüksek";
   if (!list.length){
     chart.innerHTML = `<p class="muted">Henüz ${mode.toUpperCase()} denemesi yok. Puan sekmesinde hesaplayıp "Denemeye kaydet"e bas.</p>`;
     attemptList.innerHTML = subjNets.innerHTML = ""; stLast.textContent = stBest.textContent = stAvg.textContent = "—"; return;
@@ -1225,7 +1297,7 @@ function renderAttempts(){
     <text x="2" y="${y(lo)+4}" font-size="10" fill="var(--hint)">${lo}</text>
     <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
     ${pts.map((a,i)=>`<circle cx="${x(i)}" cy="${y(a.sc)}" r="4" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>`).join("")}
-  </svg><p class="muted" style="margin:0;text-align:center">Son ${pts.length} deneme · ham puan</p>`;
+  </svg><p class="muted" style="margin:0;text-align:center">Son ${pts.length} deneme · ${netOnly ? "toplam net" : "ham puan"}</p>`;
   const T = M().tests, short = id => (T[id] && T[id][2]) || id;
   // Ders ders: son deneme ve aynı türdeki bir önceki denemeyle fark
   const last = list.at(-1), prev = list.slice(0, -1).reverse().find(a => a.p === last.p && a.s);
@@ -1239,10 +1311,10 @@ function renderAttempts(){
         <td style="text-align:right" class="muted">${p === undefined ? "" : fmt(p, 2)}</td>
         <td style="text-align:right;color:${col};font-weight:600">${d === null ? "" : (d > 0.004 ? "▲ +" : d < -0.004 ? "▼ " : "") + fmt(d, 2)}</td></tr>`;
     }).join("") + `</table>`;
-  attemptList.innerHTML = `<table class="atttable"><tr><th>Deneme</th><th>Tür</th><th>Net</th><th>Puan</th><th></th></tr>` +
+  attemptList.innerHTML = `<table class="atttable"><tr><th>Deneme</th><th>Tür</th><th>Net</th><th>${netOnly ? "" : "Puan"}</th><th></th></tr>` +
     list.slice().reverse().map(a=>`<tr class="${a.s ? "hassub" : ""}">
       <td class="attname">${esc(a.n)}<div class="muted" style="font-size:11px">${new Date(a.t).toLocaleDateString("tr-TR")}</div></td>
-      <td>${esc(tname(a.p))}</td><td>${fmt(a.net, 2)}</td><td><b>${fmt(a.sc, 2)}</b></td>
+      <td>${esc(tname(a.p))}</td><td>${netOnly ? `<b>${fmt(a.net, 2)}</b>` : fmt(a.net, 2)}</td><td>${netOnly ? "" : `<b>${fmt(a.sc, 2)}</b>`}</td>
       <td><button class="small ghost" onclick="delAttempt(${+a.t})" aria-label="Denemeyi sil">🗑</button></td></tr>
       ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>`;
 }
@@ -1260,7 +1332,7 @@ function compareS(ls, ps){
     out.push({ id: g, label: `${G[g] || g} (toplam)`, n: lg[g], p: g in pg ? pg[g] : undefined, total: true });
   return out;
 }
-const tname = t => ({ SOZ: "SÖZ", DIL: "DİL" }[t] || t);
+const tname = t => ({ SOZ: "SÖZ", DIL: "DİL", OABT: "ÖABT" }[t] || t);
 function delAttempt(t){
   ask("Bu deneme silinsin mi?", () => {
     const l = loadAttempts(), i = l.findIndex(a => a.t === t);   // sıra değil kimlik (t) ile bul — liste arada değişmiş olabilir
@@ -1357,7 +1429,9 @@ function autoTopics(k, meta, exclude = []){
   return picks.map(p => ({ id: `t${p.si}_${p.ti}`, title: p.t, sub: `${subjects[p.si].name} · konu çalış + 20 soru`, topic: `${p.si}_${p.ti}` }));
 }
 function fixedTasks(d){
-  const t = [mode === "kpss" ? { id: "para", title: "20 paragraf sorusu", sub: "Türkçe · her gün" } : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" }];
+  const t = [mode === "kpss" ? { id: "para", title: "20 paragraf sorusu", sub: "Türkçe · her gün" }
+    : mode === "ags" ? { id: "para", title: "15 paragraf + 15 eğitim bilimleri sorusu", sub: "AGS · her gün" }
+    : { id: "para", title: "20 paragraf + 10 problem", sub: "TYT · her gün" }];
   t.push(d.getDay() === 0 ? { id: "deneme", title: "1 deneme çöz ve kaydet", sub: "Pazar · haftalık deneme" }
                           : { id: "tekrar", title: "Dünün yanlışlarını tekrar et", sub: "15 dk · kısa tekrar" });
   return t;
@@ -1553,10 +1627,10 @@ function renderBuddy(){
   const prevA = lastA && atts.slice(0, -1).reverse().find(a => a.p === lastA.p);   // aynı puan türündeki bir önceki
   if (lastA && prevA) {
     const d = lastA.sc - prevA.sc;
-    const tn = esc({ SOZ: "SÖZ", DIL: "DİL" }[lastA.p] || lastA.p);
-    tips.push(Math.abs(d) < 0.005 ? `➖ Son ${tn} denemende puanın bir öncekiyle aynı.`
-      : d > 0 ? `📈 Son ${tn} denemende puanın <b>${fmt(d, 2)}</b> arttı, tebrikler!`
-      : `📉 Son ${tn} denemende puanın <b>${fmt(-d, 2)}</b> düştü. Yanlışlarını incele, moral bozmak yok.`);
+    const tn = esc(tname(lastA.p)), u = M().types[lastA.p]?.netOnly ? "netin" : "puanın";
+    tips.push(Math.abs(d) < 0.005 ? `➖ Son ${tn} denemende ${u} bir öncekiyle aynı.`
+      : d > 0 ? `📈 Son ${tn} denemende ${u} <b>${fmt(d, 2)}</b> arttı, tebrikler!`
+      : `📉 Son ${tn} denemende ${u} <b>${fmt(-d, 2)}</b> düştü. Yanlışlarını incele, moral bozmak yok.`);
     if (lastA.s && prevA.s) {   // en çok düşen ders (farklı giriş şekillerinde GY/GK toplamı üzerinden)
       const drops = compareS(lastA.s, prevA.s).filter(r => r.p !== undefined).map(r => [r.label, r.n - r.p]).sort((a, b) => a[1] - b[1]);
       if (drops.length && drops[0][1] < -0.004) tips.push(`🔻 En çok düşen ders: <b>${esc(drops[0][0])}</b> (${fmt(drops[0][1], 2)} net). Bu hafta ona biraz daha zaman ayır.`);
@@ -1577,8 +1651,10 @@ function renderBuddy(){
 /* ---------- Mod çizimi & başlat ---------- */
 function renderMode(){
   mode = MODES[store.get("mode", mode)] ? store.get("mode", mode) : "kpss";
-  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", buddyOpen ? b.dataset.view === "buddy" : b.dataset.mode === mode));
-  appTitle.textContent = buddyOpen ? "💎 KPSS & YKS Buddy" : M().title;
+  document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view]").forEach(b => b.classList.toggle("on", buddyOpen ? b.dataset.view === "buddy" : b.dataset.mode === mode));
+  examPick.classList.toggle("on", !buddyOpen);
+  examPick.textContent = `${M().title.split(" ")[0]} ${mode.toUpperCase()} ▾`;
+  appTitle.textContent = buddyOpen ? "💎 Buddy" : M().title;
   if (buddyOpen) renderBuddyView();
   examSelect.innerHTML = M().exams.map(e=>`<option value="${e.id}">${e.name}</option>`).join("");
   examSelect.value = store.get(key("exam"), {}).id || M().exams[0].id;
@@ -1589,6 +1665,11 @@ function renderMode(){
   vals = store.get(key("vals"), {});
   obpBox.style.display = mode === "yks" ? "block" : "none";
   scoreNote.textContent = M().note;
+  // AGS'de puan değil net hesaplanır; soru sayıları "son yılların ortalaması" değil kılavuzdaki ağırlıklardan
+  const netOnlyMode = Object.values(M().types).every(t => t.netOnly);
+  scoreHead.textContent = netOnlyMode ? "🧮 Net Hesaplama" : "🧮 Puan Hesaplama";
+  ptypeLbl.textContent = netOnlyMode ? "Test" : "Puan türü";
+  distNote.style.display = netOnlyMode ? "none" : "";
   tick(); renderScoreInputs(); renderDistSeg(); renderTopics(); renderAttempts(); renderBuddy();
   renderBannerAd(ADS);   // reklam banner'ı seçili sınava göre
 }
@@ -1618,7 +1699,7 @@ async function bapi(path, body, method){
 }
 async function loadBD(){
   if (BD) return BD;
-  const r = await fetch("buddy-data.json?v=1"); BD = await r.json();
+  const r = await fetch("buddy-data.json?v=2"); BD = await r.json();
   BD.kpssMap = new Map(BD.kpss); BD.cityMap = new Map(BD.cities.map(c => [c.n, c.d]));
   return BD;
 }
@@ -1633,8 +1714,9 @@ function openBuddy(){
   buddyOpen = true;
   try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.onClick(bBack); tg.BackButton.show(); } } catch(e){}
   document.querySelector("main").style.display = "none"; document.querySelector("nav").style.display = "none";
-  buddyView.style.display = "block"; appTitle.textContent = "💎 KPSS & YKS Buddy";
+  buddyView.style.display = "block"; appTitle.textContent = "💎 Buddy";
   document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.view === "buddy"));
+  toggleExamMenu(null, false);
   window.scrollTo(0, 0); renderBuddyView(true);
 }
 function closeBuddy(){
@@ -1843,10 +1925,10 @@ function bEdit(fresh){
   const m = bMine();
   B.err = "";   // önceki denemeden kalan hata yeni formda görünmesin
   // yeni kartta il/ilçe ve iletişim, varsa diğer sınavın kartından gelir (konum iki kartta da aynıdır)
-  const other = B.me?.cards?.[mode === "kpss" ? "yks" : "kpss"], loc = B.me?.loc || (other ? { il: other.il, ilce: other.ilce } : null);
+  const other = Object.entries(B.me?.cards || {}).find(([e, c]) => e !== mode && c)?.[1], loc = B.me?.loc || (other ? { il: other.il, ilce: other.ilce } : null);
   B.form = m ? { goal: { ...m.goalRaw }, slot: m.slotKey, hours: m.hours, ctype: m.ctype, contact: m.contact, il: m.il, ilce: m.ilce,
       avatar: m.avatar, photo: null, photo_blur: null, keepPhoto: !!m.photo, preview: m.photo, consent: true }
-    : { goal: mode === "kpss" ? { k: "" } : { b: "", u: "" }, slot: other?.slotKey || "", hours: other?.hours || 0,
+    : { goal: mode === "yks" ? { b: "", u: "" } : { k: "" }, slot: other?.slotKey || "", hours: other?.hours || 0,
       ctype: other?.ctype || "telegram", contact: other?.contact || "", il: loc?.il || "", ilce: loc?.ilce || "",
       avatar: "", photo: null, photo_blur: null, keepPhoto: false, preview: null, consent: false };
   if (!fresh) bRenderForm();
@@ -1865,6 +1947,8 @@ function bRenderForm(){
   const f = B.form, mine = bMine(), cities = BD.cities.map(c => [c.n, c.n]), ilceler = (BD.cityMap.get(f.il) || []).map(d => [d, d]);
   const goalHTML = mode === "kpss"
     ? `<label class="lbl">🎯 Hedefin</label><select data-f="k">${bOpt(BD.kpss, f.goal.k, "Hedefini seç")}</select>`
+    : mode === "ags"
+    ? `<label class="lbl">🎯 Öğretmenlik alanın</label><select data-f="k">${bOpt(BD.ags, f.goal.k, "Alanını seç")}</select>`
     : `<label class="lbl">🎯 Hedef bölüm</label><select data-f="b">${bOpt(BD.bolumler.map(x => [x, x]), f.goal.b, "Bölüm seç")}</select>
        <label class="lbl">🏛️ Hedef üniversite (isteğe bağlı)</label><select data-f="u">${bOpt(BD.unis.map(x => [x, x]), f.goal.u, "Fark etmez")}</select>`;
   const cErr = bContactErr(f.ctype, f.contact);
@@ -1939,7 +2023,7 @@ async function bSave(){
   const body = { exam: mode, goal: f.goal, slot: f.slot, hours: f.hours, ctype: f.ctype, contact: f.contact, il: f.il, ilce: f.ilce,
     avatar: f.avatar, consent: f.consent };
   if (!f.avatar) { if (f.photo) { body.photo = f.photo; body.photo_blur = f.photo_blur; } else if (f.keepPhoto) body.keepPhoto = true; }
-  const local = (mode === "kpss" ? !f.goal.k : !f.goal.b) ? "Hedefini seç." : !f.slot ? "Ne zaman çalıştığını seç." : !f.hours ? "Günde kaç saat çalıştığını seç."
+  const local = (mode === "yks" ? !f.goal.b : !f.goal.k) ? "Hedefini seç." : !f.slot ? "Ne zaman çalıştığını seç." : !f.hours ? "Günde kaç saat çalıştığını seç."
     : !f.contact ? "Kullanıcı adını yaz." : bContactErr(f.ctype, f.contact) || (!f.il || !f.ilce ? "İl ve ilçeni seç." : "")
     || (!f.avatar && !f.photo && !f.keepPhoto ? "Bir fotoğraf ya da avatar seç." : !f.consent ? "Kartını yayınlamak için onay kutusunu işaretle." : "");
   if (local) { B.err = local; bFormErr.textContent = local; return; }
@@ -2053,7 +2137,7 @@ function buddyPing(){
   if (!bReady()) return;
   clearTimeout(pingTimer);
   pingTimer = setTimeout(async () => {
-    const d = dayKey(), min = (store.get("log", {})[d] || 0) + (store.get("log_yks", {})[d] || 0);
+    const d = dayKey(), min = Object.keys(MODES).reduce((a, m) => a + (store.get(m === "kpss" ? "log" : "log_" + m, {})[d] || 0), 0);
     if (d + "|" + min === lastPing) return;   // gün de karşılaştırılır: gece yarısından sonra aynı toplam yine bildirilir
     try { await bapi("ping", { minutes: min }); lastPing = d + "|" + min; } catch(e){}
   }, 3000);
