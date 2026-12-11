@@ -155,9 +155,10 @@ async function ensureUser(env, id, startParam) {
   return getUser(env, id);
 }
 const packCredits = (u) => (u.purchases > 0 ? 2 : 1);   // ilk alım 1 hak, sonrakiler 2 hak (aynı fiyat)
-// Ücretsiz dönem: FREE_MODE="1" iken kart açmak hak harcamaz, kişi başı günde FREE_DAILY kart açılabilir; ödeme kapalıdır
+// Ücretsiz dönem: FREE_MODE="1" iken ödeme kapalıdır; kişi başı günde FREE_DAILY kart ücretsiz açılabilir.
+// FREE_DAILY="0": günlük ücretsiz hak yok, kart sadece davetle kazanılan hakla açılır (5 geçerli davet = 1 hak)
 const isFree = (env) => env.FREE_MODE === "1";
-const freeDaily = (env) => Math.max(1, +env.FREE_DAILY || 1);
+const freeDaily = (env) => { const n = parseInt(env.FREE_DAILY, 10); return isNaN(n) ? 1 : Math.max(0, n); };
 async function freeUsedToday(env, uid) {
   const start = Date.parse(trDay() + "T00:00:00+03:00");   // Türkiye saatiyle bugünün başı
   const r = await env.DB.prepare("SELECT COUNT(*) n FROM reveals WHERE viewer = ? AND at >= ?").bind(uid, start).first();
@@ -412,7 +413,9 @@ async function api(req, env, url) {
         return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: user.credits, freeLeft: left });
       }
       // günlük ücretsiz hak bitti: davetten kazanılmış hakkı varsa o kullanılır (aşağıdaki yol), yoksa yarın
-      if (user.credits < 1) return err(`Bugünkü ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙`, 429, { dailyLimit: true });
+      if (user.credits < 1) return freeDaily(env) > 0
+        ? err(`Bugünkü ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙`, 429, { dailyLimit: true })
+        : err(`Kart açma hakkın yok. ${REF_PER_CREDIT} arkadaşını davet edip uygulamayı kullanmaya başlarlarsa 1 hak kazanırsın.`, 402, { needCredits: true, invite: true });
     }
     if (!already) {
       // tek işlemde: önce açma kaydı (zaten varsa yok sayılır), sadece YENİ kayıt olduysa 1 hak düşülür;
@@ -665,7 +668,7 @@ async function telegramUpdate(req, env) {
       await send(env, uid, "📚 <b>KPSS & YKS Asistanı</b>'na hoş geldin!\n\nPuan hesapla, denemelerini takip et, kişisel koçunla plan yap. 💎 Buddy ile çalışma arkadaşı bul.",
         { reply_markup: { inline_keyboard: [[{ text: "Uygulamayı Aç", web_app: { url: env.WEBAPP_URL } }]] } });
     } else if (c === "/terms" || c === "/kosullar") {
-      await send(env, uid, (isFree(env) ? `🎁 <b>Buddy şu an ücretsiz:</b> günde ${freeDaily(env)} kart açabilirsin, satın alma kapalı. Ücretli döneme geçildiğinde aşağıdaki koşullar geçerli olur.\n\n` : "") + TERMS);
+      await send(env, uid, (isFree(env) ? (freeDaily(env) > 0 ? `🎁 <b>Buddy şu an ücretsiz:</b> günde ${freeDaily(env)} kart açabilirsin, satın alma kapalı.` : `🎁 <b>Buddy şu an ücretsiz:</b> satın alma kapalı; kart açma hakkı arkadaş davet ederek kazanılır (${REF_PER_CREDIT} geçerli davet = 1 hak).`) + ` Ücretli döneme geçildiğinde aşağıdaki koşullar geçerli olur.\n\n` : "") + TERMS);
     } else if (c === "/support" || c === "/paysupport" || c === "/destek") {
       if (!arg) await send(env, uid, "🛟 <b>Destek</b>\nSorununu bu komutla birlikte yaz, örnek:\n<code>/paysupport Ödeme yaptım ama hak eklenmedi</code>\n\nTelegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları burada çözülür.");
       else {

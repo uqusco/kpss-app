@@ -145,14 +145,7 @@ th{color:var(--hint);font-weight:500}
 .exsub{font-size:12px;font-weight:500;opacity:.7;margin-left:4px}
 #modeSeg .buddybtn.on{background:linear-gradient(135deg,#7b5cff,#2481cc);color:#fff}
 #buddyView{padding:4px 12px 24px}
-.bhead{display:flex;gap:8px;align-items:center;margin-top:6px}
-.bhead .seg{flex:1}
-.bcredit{cursor:pointer;font-size:min(13px,3.4vw);padding:6px 10px;color:var(--text);background:var(--bg);white-space:nowrap;min-height:44px;display:inline-flex;align-items:center}
-.bexdd{flex:1;min-width:0}
 #bGenSeg button:disabled{opacity:.35;cursor:not-allowed}   /* cinsiyet kilitli */
-#bExamPick{width:100%;background:var(--bg);color:var(--text);font-weight:700;font-size:15px;padding:9px 12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-#bExamSeg button{display:block;width:100%;text-align:left;padding:11px 12px;background:none;color:var(--text);font-weight:600;font-size:15px;white-space:nowrap}
-#bExamSeg button.on{background:var(--accent);color:var(--accent-text)}
 .bsub{margin:10px 0 4px;background:var(--bg)}
 .bsub button{font-size:min(13px,3.4vw);padding:8px 2px;white-space:nowrap}
 .bcard{position:relative;margin:12px 0;border-radius:22px;overflow:hidden;background:var(--bg);box-shadow:0 6px 24px rgba(0,0,0,.12);touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .25s ease,opacity .25s ease}
@@ -210,11 +203,6 @@ th{color:var(--hint);font-weight:500}
 <section id="buddyView" style="display:none">
   <div class="card" id="bNotice" style="display:none"></div>
   <div id="bApp">
-    <div class="bhead">
-      <div class="exdd bexdd"><button id="bExamPick" aria-haspopup="true" aria-expanded="false" onclick="bToggleExam(event)">📚 KPSS kartları ▾</button>
-        <div class="exmenu" id="bExamSeg" role="menu" aria-label="Hangi sınavın kartları"><button data-e="yks">🎓 YKS</button><button data-e="dgs">🪜 DGS</button><button data-e="kpss">📚 KPSS</button><button data-e="ags">🍎 AGS</button></div></div>
-      <span class="pill bcredit" id="bCredit" onclick="bGo('shop')">💎 0 hak</span>
-    </div>
     <div class="seg bsub" id="bSub">
       <button data-v="browse">🃏 Kartlar</button><button data-v="mine">👤 Kartım</button>
       <button data-v="opened">📇 Açtıklarım</button><button data-v="shop">💎 Hak</button>
@@ -1884,23 +1872,16 @@ function closeBuddy(){
   buddyOpen = false;
   document.querySelector("main").style.display = ""; document.querySelector("nav").style.display = "";
   buddyView.style.display = "none"; appTitle.textContent = M().title;
-  document.querySelectorAll(".bov").forEach(x => x.remove()); bToggleExam(null, false);
+  document.querySelectorAll(".bov").forEach(x => x.remove());
   try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.hide(); } } catch(e){}
   const y = bScrollY; window.scrollTo(0, y); setTimeout(() => window.scrollTo(0, y), 0);   // sayfa yeniden çizildikten sonra da
 }
 document.querySelectorAll("#bSub button").forEach(b => b.onclick = () => bGo(b.dataset.v));
-// Buddy'de sadece seçili sınav görünür; basınca liste açılır (Buddy'den çıkmadan başka sınavın kartlarına geçilir)
-function bToggleExam(e, open){
-  if (e) e.stopPropagation();
-  const o = open ?? !bExamSeg.classList.contains("open");
-  bExamSeg.classList.toggle("open", o); bExamPick.setAttribute("aria-expanded", o); if (o) haptic();
+// Buddy, en üstte seçili sınavın kartlarını gösterir. bSetExam: Buddy açıkken sınavı değiştirir (Buddy'den çıkmadan)
+function bSetExam(e){
+  if (e === mode || !MODES[e]) return;
+  mode = e; store.set("mode", mode); haptic(); B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; renderMode();
 }
-document.addEventListener("click", (e) => { if (!e.target.closest(".bexdd")) bToggleExam(null, false); });
-document.querySelectorAll("#bExamSeg button").forEach(b => b.onclick = () => {
-  bToggleExam(null, false);
-  if (b.dataset.e === mode) return;
-  mode = b.dataset.e; store.set("mode", mode); haptic(); B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; renderMode();
-});
 function bGo(v){ B.view = v; B.err = ""; B.gen++; haptic(); window.scrollTo(0, 0); renderBuddyView(v === "browse" && !B.deck.length); }
 const bExamName = () => mode.toUpperCase();
 const bGenderText = (g) => g === "k" ? "👩 Kadın" : g === "e" ? "👨 Erkek" : "";
@@ -1908,8 +1889,6 @@ const bBolumGoal = () => mode === "yks" || mode === "dgs";   // hedef = lisans b
 const bMine = () => B.me?.cards?.[mode] || null;
 
 async function renderBuddyView(refresh){
-  document.querySelectorAll("#bExamSeg button").forEach(b => b.classList.toggle("on", b.dataset.e === mode));
-  bExamPick.textContent = `${M().title.split(" ")[0]} ${mode.toUpperCase()} kartları ▾`;
   document.querySelectorAll("#bSub button").forEach(b => b.classList.toggle("on", b.dataset.v === B.view));
   if (mode === "lgs") {   // 8. sınıf öğrencileri reşit değil: yabancılarla fotoğraf/kullanıcı adı paylaşılan Buddy kapalı
     bNotice.style.display = "block"; bApp.style.display = "none";
@@ -1929,20 +1908,15 @@ async function renderBuddyView(refresh){
   const lastFree = store.get("bfree", true);
   bSub.querySelector('[data-v="shop"]').textContent = (B.me ? B.me.free : lastFree) ? "🎁 Davet" : "💎 Hak";
   if (!B.me || refresh) {
-    if (!B.me) bCredit.textContent = lastFree ? "🎁 …" : "💎 …";
     bBody.innerHTML = `<div class="bempty"><div class="e">⏳</div><p class="muted">Yükleniyor…</p></div>`;
     const g = B.gen;
     try { await loadBD(); B.me = await bapi("me"); store.set("bfree", !!B.me.free); }
     catch(e){ if (g === B.gen) bBody.innerHTML = bErrorBox(e); return; }
     if (g !== B.gen) return;   // bu arada başka sekmeye geçildi; o sekme kendini çizdi
   }
-  bCreditText();
   bSub.querySelector('[data-v="shop"]').textContent = B.me.free ? "🎁 Davet" : "💎 Hak";
   ({ browse: bBrowse, mine: bMineView, opened: bOpened, shop: bShop })[B.view]();
 }
-// üstteki hak göstergesi: ücretsiz dönemde bugün kalan ücretsiz kart sayısı
-// ücretsiz dönemde: bugünkü ücretsiz hak + davetten kazanılan haklar
-function bCreditText(){ bCredit.textContent = B.me.free ? `🎁 ${B.me.freeLeft + (B.me.credits || 0)} hak` : `💎 ${B.me.credits} hak`; }
 const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? "⛔" : "⚠️"}</div><p>${esc(e.message)}</p>
   ${e.data?.banned || e.data?.hidden ? "" : e.data?.unpublished ? `<button onclick="bGo('mine')">Kartıma git</button>`
     : `<button class="ghost" onclick="renderBuddyView(true)">Tekrar dene</button>`}</div>`;
@@ -2044,12 +2018,14 @@ const bDrop = (cid) => { B.deck = B.deck.filter(x => x.cid !== cid); };   // kar
 function bReveal(random){
   const c = random ? null : B.deck[0]; if ((!random && !c) || B.busy) return;   // çift dokunuşta ikinci onay açılmaz
   const free = B.me.free;
-  if (free && B.me.freeLeft < 1 && B.me.credits < 1) return say("Bugünkü ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙 Arkadaşlarını davet ederek fazladan hak kazanabilirsin.");
+  if (free && B.me.freeLeft < 1 && B.me.credits < 1) return B.me.freeDaily > 0
+    ? say("Bugünkü ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙 Arkadaşlarını davet ederek fazladan hak kazanabilirsin.")
+    : ask(`Kart açma hakkın yok. ${B.me.invite?.perCredit || 5} arkadaşını davet edip uygulamayı kullanmaya başlarlarsa 1 hak kazanırsın. Davet sayfasına gidilsin mi?`, () => bGo("shop"));
   if (!free && B.me.credits < 1) return ask("Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
   const intro = random ? "🎲 Rastgele bir çalışma arkadaşı bulunsun ve kartı açılsın mı?" : "Bu kartı açmak istiyor musun?";
   const q = free && B.me.freeLeft > 0
     ? `${intro} Bugünkü ücretsiz hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür.`
-    : free ? `${random ? intro + " " : ""}Bugünkü ücretsiz hakkın bitti. Davetten kazandığın 1 hak kullanılacak (${B.me.credits} hakkın var). Devam edilsin mi?`
+    : free ? `${random ? intro + " " : ""}${B.me.freeDaily > 0 ? "Bugünkü ücretsiz hakkın bitti. " : ""}Davetten kazandığın 1 hak kullanılacak (${B.me.credits} hakkın var). Devam edilsin mi?`
     : random ? `${intro} 1 hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür.`
     : "Bu kartı açmak için 1 hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür. Devam edilsin mi?";
   B.busy = true;
@@ -2061,11 +2037,10 @@ function bReveal(random){
       B.me.credits = r.credits; if (r.freeLeft !== undefined) B.me.freeLeft = r.freeLeft;
       bDrop(cid); hapticOk();
       B.me.revealed = [{ ...r.card, at: Date.now() }, ...(B.me.revealed || []).filter(x => x.cid !== r.card.cid)];
-      bCreditText();
       bShowContact(r.card); if (B.view === "browse") bBrowse();
     } catch(e){
-      if (e.data?.dailyLimit) { B.me.freeLeft = 0; bCreditText(); return say(e.message); }
-      if (e.data?.needCredits) return ask("Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
+      if (e.data?.dailyLimit) { B.me.freeLeft = 0; return say(e.message); }
+      if (e.data?.needCredits) return ask(e.data.invite ? e.message + " Davet sayfasına gidilsin mi?" : "Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
       if (e.status === 404 && cid) { bDrop(cid); if (B.view === "browse") bBrowse(); }   // rastgelede kimse yoksa sadece mesaj
       say(e.message);
     } finally { B.busy = false; }
@@ -2315,7 +2290,7 @@ function bShop(){
   const me = B.me, inv = me.invite, toNext = inv.perCredit - (inv.valid % inv.perCredit);
   const inviteCard = `<div class="card"><h2>🎁 Arkadaşını davet et${me.free ? "" : ", hak kazan"}</h2>
       <p class="muted" style="margin:0 0 10px">${me.free
-        ? `Linkinle gelen ${inv.perCredit} arkadaşın uygulamayı kullanmaya başlarsa <b>1 fazladan kart açma hakkı</b> kazanırsın. Arkadaşın 7 gün içinde 2 gün girip toplam 30 dk çalışırsa geçerli sayılır.`
+        ? `Linkinle gelen ${inv.perCredit} arkadaşın uygulamayı kullanmaya başlarsa <b>1 ${me.freeDaily > 0 ? "fazladan " : ""}kart açma hakkı</b> kazanırsın. Arkadaşın 7 gün içinde 2 gün girip toplam 30 dk çalışırsa geçerli sayılır.`
         : `${inv.perCredit} arkadaşın linkinle gelip uygulamayı kullanmaya başlarsa (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) <b>1 hak</b> kazanırsın.`}</p>
       <div class="row" style="justify-content:space-between"><b>Geçerli davet: ${inv.valid}</b><span class="muted">${inv.pending} kişi henüz başlamadı</span></div>
       <div class="bar" style="margin:8px 0"><i style="width:${((inv.valid % inv.perCredit) / inv.perCredit) * 100}%"></i></div>
@@ -2324,7 +2299,10 @@ function bShop(){
       <div class="grid2" style="margin-top:10px"><button onclick="bShareInvite()">📤 Paylaş</button><button class="ghost" onclick="bCopy('${esc(inv.link)}')">Kopyala</button></div></div>`;
   if (me.free) {
     bBody.innerHTML = `<div class="card bprice" style="margin-top:12px"><div style="font-size:40px">🎉</div><h2 style="margin:4px 0">Buddy şu an ücretsiz!</h2>
-      <p class="muted" style="margin:0">Her gün <b>${me.freeDaily} kart</b> ücretsiz açabilirsin, her gece yenilenir. Bugünkü ücretsiz hakkın: <b>${me.freeLeft}</b>${me.credits ? ` · Davetten kazandığın: <b>${me.credits}</b> hak` : ""}</p></div>${inviteCard}`;
+      ${me.freeDaily > 0
+        ? `<p class="muted" style="margin:0">Her gün <b>${me.freeDaily} kart</b> ücretsiz açabilirsin, her gece yenilenir. Bugünkü ücretsiz hakkın: <b>${me.freeLeft}</b>${me.credits ? ` · Davetten kazandığın: <b>${me.credits}</b> hak` : ""}</p>`
+        : `<p class="muted" style="margin:0 0 8px">Ödeme yok: kart açma hakkını arkadaşlarını davet ederek kazanırsın.</p>
+           <div class="bbig" id="bHak">${me.credits}</div><p class="muted" style="text-align:center;margin:0">kart açma hakkın var</p>`}</div>${inviteCard}`;
     return;
   }
   bBody.innerHTML = `<div class="card"><h2>💎 Kart açma hakkı</h2>
@@ -2360,7 +2338,7 @@ async function bBuy(){
         try { B.me = await bapi("me"); } catch(e){}
         if (B.me.credits > before) break;
       }
-      hapticOk(); bCredit.textContent = `💎 ${B.me.credits} hak`;
+      hapticOk();
       say(B.me.credits > before ? `Ödemen alındı ✅ ${B.me.credits - before} hak eklendi.` : "Ödemen alındı. Hakkın birkaç dakika içinde eklenecek."); bShop();
     };
     if (can("6.1")) tg.openInvoice(r.link, done); else { openTg(r.link); btn.disabled = false; }
