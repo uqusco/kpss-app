@@ -448,7 +448,6 @@ const MODES = {
     title: "📚 KPSS Asistanı",
     exams: [
       { id: "lisans",  name: "KPSS Lisans (GY-GK)",   date: "2028-07-16T10:15", tentative: true },
-      { id: "egitim",  name: "KPSS Eğitim Bilimleri", date: "2028-07-16T15:45", tentative: true },
       { id: "onlisans",name: "KPSS Önlisans",         date: "2028-10-08T10:15", tentative: true },
       { id: "orta",    name: "KPSS Ortaöğretim",      date: "2028-10-22T10:15", tentative: true },
     ],
@@ -456,19 +455,17 @@ const MODES = {
     tests: {
       tur: ["Türkçe", 30, "Türkçe", "GY"], mat: ["Matematik", 30, "Mat", "GY"],
       tar: ["Tarih", 27, "Tarih", "GK"], cog: ["Coğrafya", 18, "Coğ", "GK"], vat: ["Vatandaşlık", 9, "Vat", "GK"], gun: ["Güncel Bilgiler", 6, "Güncel", "GK"],
-      eb: ["Eğitim Bilimleri", 80, "EB"],
       gy: ["Genel Yetenek", 60, "GY", "GY"], gk: ["Genel Kültür", 60, "GK", "GK"],   // toplam giriş (ve eski kayıtlar)
     },
     groups: { GY: "Genel Yetenek", GK: "Genel Kültür" },
     types: {
       P3:  { name: "P3 – Lisans (Memurluk)", year: 2026, base: 49.22571, coef: { ...GY(0.501646), ...GK(0.365939) } },
-      P10: { name: "P10 – Öğretmenlik (GY-GK + Eğitim Bil.)", year: 2024, base: 40.731887, coef: { ...GY(0.392025), ...GK(0.333457), eb: 0.328225 } },
       P93: { name: "P93 – Önlisans", year: 2026, base: 48.81886, coef: { ...GY(0.44798), ...GK(0.483677) } },
       P94: { name: "P94 – Ortaöğretim", year: 2026, base: 48.81946, coef: { ...GY(0.38125), ...GK(0.481795) } },
     },
     defaultType: "P3",
-    rule: "Puanın hesaplanması için Genel Yetenek ve Genel Kültür'den (ve varsa Eğitim Bilimleri'nden) ayrı ayrı en az 1 net gerekir.",
-    note: "⚠️ 4 yanlış 1 doğruyu götürür. Puan, son KPSS'nin (P10 için 2024) istatistikleriyle hesaplanır. Yeni sınavda ortalamalar değişeceği için gerçek puan biraz farklı çıkabilir.",
+    rule: "Puanın hesaplanması için Genel Yetenek ve Genel Kültür'den ayrı ayrı en az 1 net gerekir.",
+    note: "⚠️ 4 yanlış 1 doğruyu götürür. Puan, son KPSS'nin istatistikleriyle hesaplanır. Yeni sınavda ortalamalar değişeceği için gerçek puan biraz farklı çıkabilir.",
     dists: {
       "Genel Yetenek": { groups: ["GY"], foot: "GY + GK birlikte 120 soru · 130 dakika" },
       "Genel Kültür":  { groups: ["GK"], foot: "GY + GK birlikte 120 soru · 130 dakika" },
@@ -1869,7 +1866,7 @@ async function bapi(path, body, method){
 async function loadBD(){
   if (BD) return BD;
   try {
-    const d = await fetchT("buddy-data.json?v=2", {}, async (r) => { if (!r.ok) throw 0; return r.json(); });
+    const d = await fetchT("buddy-data.json?v=3", {}, async (r) => { if (!r.ok) throw 0; return r.json(); });
     if (!d || !Array.isArray(d.kpss) || !Array.isArray(d.cities)) throw 0;
     d.kpssMap = new Map(d.kpss); d.cityMap = new Map(d.cities.map(c => [c.n, c.d]));
     return (BD = d);   // başarısızsa BD boş kalır, "Tekrar dene" yeniden indirir
