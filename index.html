@@ -2052,8 +2052,8 @@ function bMineView(){
       <div class="bcard">${bCardHTML({ ...mine, photo: null })}</div>
       <p class="muted" style="margin:0">Kartın: ${status}</p>
       <p class="muted" style="margin:6px 0 0">İletişim: ${mine.ctype === "whatsapp" ? "WhatsApp" : "Telegram"} @${esc(mine.contact)} · ${esc(mine.il)} (konumun kimseye gösterilmez)</p>
-      ${mine.gender ? `<p class="muted" style="margin:6px 0 0">👀 ${B.me.gpref === "same" ? `Kartını sadece ${mine.gender === "k" ? "kadınlar" : "erkekler"} görür, sen de sadece onların kartlarını görürsün.` : "Kartını herkes görebilir."}</p>`
-        : `<p style="margin:8px 0 0;color:var(--danger)">⚠️ Kartına cinsiyetini ekle: "Kartı düzenle"ye bas. Eklemezsen "sadece kendi cinsiyetim" seçen kişiler seni göremez.</p>`}
+      ${mine.gender ? `<p class="muted" style="margin:6px 0 0">👀 ${B.me.gpref === "k" || B.me.gpref === "e" ? `Sadece ${B.me.gpref === "k" ? "kadınların" : "erkeklerin"} kartlarını görürsün, kartın da sadece ${B.me.gpref === "k" ? "kadınlara" : "erkeklere"} görünür.` : "Cinsiyet fark etmez: kartın, seni görmek isteyen herkese görünür."}</p>`
+        : `<p style="margin:8px 0 0;color:var(--danger)">⚠️ Kartına cinsiyetini ekle: "Kartı düzenle"ye bas. Eklemezsen belli bir cinsiyet seçen kişiler seni göremez.</p>`}
       ${mine.hidden
         ? `<p class="muted" style="margin:12px 0 0">Kartın kurallara uymadığı için kaldırıldı ve artık düzenlenemez. Bir yanlışlık olduğunu düşünüyorsan bota /support yazabilirsin.</p>`
         : `<div class="stack" style="margin-top:12px"><button style="width:100%" onclick="bEdit()">✏️ Kartı düzenle</button>
@@ -2070,7 +2070,7 @@ function bEdit(fresh){
   // yeni kartta il/ilçe ve iletişim, varsa diğer sınavın kartından gelir (konum iki kartta da aynıdır)
   const other = Object.entries(B.me?.cards || {}).find(([e, c]) => e !== mode && c)?.[1], loc = B.me?.loc || (other ? { il: other.il, ilce: other.ilce } : null);
   // cinsiyet kişiye ait (bir kez seçilir); görme tercihi daha önce seçildiyse o gelir, ilk kartta bilinçli seçilsin diye boş
-  const g = B.me?.gender || "", gp = B.me?.gender ? (B.me.gpref || "all") : "";
+  const g = B.me?.gender || "", gp = B.me?.gender && ["all", "k", "e"].includes(B.me.gpref) ? B.me.gpref : "";
   B.form = m ? { goal: { ...m.goalRaw }, slot: m.slotKey, hours: m.hours, ctype: m.ctype, contact: m.contact, il: m.il, ilce: m.ilce,
       avatar: m.avatar, photo: null, photo_blur: null, keepPhoto: !!m.photo, preview: m.photo, consent: true, gender: g, gpref: gp }
     : { goal: bBolumGoal() ? { b: "", u: "" } : { k: "" }, slot: other?.slotKey || "", hours: other?.hours || 0,
@@ -2106,8 +2106,8 @@ function bRenderForm(){
     <div class="seg" id="bGenSeg">${[["k", "👩 Kadın"], ["e", "👨 Erkek"]].map(([v, t]) => `<button data-g="${v}" class="${f.gender === v ? "on" : ""}" ${B.me?.gender && B.me.gender !== v ? "disabled" : ""}>${t}</button>`).join("")}</div>
     <div class="hint">${B.me?.gender ? "Cinsiyet sonradan değiştirilemez. Yanlışlık olduysa bota /support yaz." : "Bir kez seçilir, sonradan değiştirilemez."}</div>
     <label class="lbl">👀 Kimlerin kartlarını görmek istersin?</label>
-    <div class="seg" id="bGpSeg"><button data-gp="all" class="${f.gpref === "all" ? "on" : ""}">Herkes</button><button data-gp="same" class="${f.gpref === "same" ? "on" : ""}">${f.gender === "k" ? "Sadece kadınlar" : f.gender === "e" ? "Sadece erkekler" : "Sadece kendi cinsiyetim"}</button></div>
-    <div class="hint">"Sadece kendi cinsiyetim" dersen senin kartın da sadece onlara görünür.</div>
+    <div class="seg" id="bGpSeg">${[["all", "Fark etmez"], ["k", "👩 Kadın"], ["e", "👨 Erkek"]].map(([v, t]) => `<button data-gp="${v}" class="${f.gpref === v ? "on" : ""}">${t}</button>`).join("")}</div>
+    <div class="hint">Kartın da sadece seçtiğin cinsiyettekilere görünür. İki kişi ancak ikisinin seçimi de uyuyorsa birbirini görür.</div>
     ${goalHTML}
     <label class="lbl">⏰ Ne zaman çalışırsın?</label><div class="seg" id="bSlotSeg">${BD.slots.map(([k, t]) => `<button data-s="${k}" class="${f.slot === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
     <label class="lbl">⌛ Günde kaç saat?</label><select data-f="hours">${bOpt(BD.hours.map(h => [String(h), h >= 10 ? "10+ saat" : h + " saat"]), String(f.hours || ""), "Seç")}</select>

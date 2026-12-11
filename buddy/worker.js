@@ -11,7 +11,7 @@ import DATA from "../buddy-data.json";
 
 const KPSS = new Map(DATA.kpss), AGS = new Map(DATA.ags);   // AGS: ÖSYM kılavuzundaki öğretmenlik alanları
 const EXAMS = ["kpss", "yks", "ags", "dgs"];
-const GENDERS = ["k", "e"], GPREFS = ["all", "same"];   // kadın/erkek; herkes / sadece kendi cinsiyetim   // yks ve dgs: hedef = lisans bölümü (+ isteğe bağlı üniversite)
+const GENDERS = ["k", "e"], GPREFS = ["all", "k", "e"];   // kadın/erkek; görmek istediği: fark etmez / kadın / erkek   // yks ve dgs: hedef = lisans bölümü (+ isteğe bağlı üniversite)
 const SLOTS = new Map(DATA.slots);
 const CITIES = new Map(DATA.cities.map(c => [c.n, new Set(c.d)]));
 const UNIS = new Set(DATA.unis), BOLUM = new Set(DATA.bolumler), AVATARS = new Set(DATA.avatars), HOURS = new Set(DATA.hours);
@@ -182,9 +182,10 @@ const publicCard = (r) => ({
   cid: r.cid, exam: r.exam, goal: goalLabel(r.exam, JSON.parse(r.goal)), slot: SLOTS.get(r.slot) || "", hours: r.hours,
   ctype: r.ctype, avatar: r.avatar || "", blur: r.photo_blur || null, hasPhoto: !!r.photo, gender: r.gender || null,
 });
-// cinsiyet tercihi iki yönlü: kart sahibi "sadece kendi cinsiyetim" dediyse kartı sadece o cinsiyete görünür,
-// bakan kişi "sadece kendi cinsiyetim" dediyse sadece o cinsiyetin kartlarını görür. (?G = bakanın cinsiyeti, ?P = bakanın tercihi)
-const GENDER_SQL = (G, P) => `(u.gpref = 'all' OR c.gender = ${G}) AND (${P} = 'all' OR c.gender = ${G})`;
+// cinsiyet tercihi iki yönlü: iki kişi ancak İKİSİNİN de tercihi uyuyorsa birbirini görür.
+// kart sahibinin tercihi bakanın cinsiyetine uymalı VE bakanın tercihi kart sahibinin cinsiyetine uymalı.
+// (Örn. "Kadın" diyen bir kadını erkekler hiç görmez.) ?G = bakanın cinsiyeti, ?P = bakanın tercihi
+const GENDER_SQL = (G, P) => `(u.gpref = 'all' OR u.gpref = ${G}) AND (${P} = 'all' OR c.gender = ${P})`;
 const ownCard = (r) => r && ({ ...publicCard(r), goalRaw: JSON.parse(r.goal), slotKey: r.slot, contact: r.contact, il: r.il, ilce: r.ilce,
   photo: r.photo || null, published: !!r.published, hidden: !!r.hidden });
 
