@@ -898,6 +898,7 @@ const key = (k) => mode === "kpss" ? k : `${k}_${mode}`;   // KPSS eski kayıtla
 document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => {
   if (b.dataset.view === "buddy") { haptic("medium"); return openBuddy(); }
   const wasBuddy = buddyOpen;
+  if (b.dataset.mode !== mode) bScrollY = 0;   // başka sınava geçiliyor: en üstten başla
   if (wasBuddy) closeBuddy();
   if (b.dataset.mode === mode && !wasBuddy) return;
   mode = b.dataset.mode; store.set("mode", mode); haptic("medium"); renderMode();
@@ -1621,8 +1622,16 @@ async function loadBD(){
   BD.kpssMap = new Map(BD.kpss); BD.cityMap = new Map(BD.cities.map(c => [c.n, c.d]));
   return BD;
 }
+// Telegram geri tuşu: önce açık pencereyi kapatır, sonra Buddy'den sınav sayfasına döner
+function bBack(){
+  const ov = document.querySelector(".bov"); if (ov) return ov.remove();
+  if (buddyOpen) { haptic(); closeBuddy(); renderMode(); }
+}
+let bScrollY = 0;
 function openBuddy(){
+  if (!buddyOpen) bScrollY = window.scrollY;   // dönünce kalınan yere gelinsin
   buddyOpen = true;
+  try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.onClick(bBack); tg.BackButton.show(); } } catch(e){}
   document.querySelector("main").style.display = "none"; document.querySelector("nav").style.display = "none";
   buddyView.style.display = "block"; appTitle.textContent = "💎 KPSS & YKS Buddy";
   document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.view === "buddy"));
@@ -1632,6 +1641,9 @@ function closeBuddy(){
   buddyOpen = false;
   document.querySelector("main").style.display = ""; document.querySelector("nav").style.display = "";
   buddyView.style.display = "none"; appTitle.textContent = M().title;
+  document.querySelectorAll(".bov").forEach(x => x.remove());
+  try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.hide(); } } catch(e){}
+  const y = bScrollY; window.scrollTo(0, y); setTimeout(() => window.scrollTo(0, y), 0);   // sayfa yeniden çizildikten sonra da
 }
 document.querySelectorAll("#bSub button").forEach(b => b.onclick = () => bGo(b.dataset.v));
 document.querySelectorAll("#bExamSeg button").forEach(b => b.onclick = () => {
