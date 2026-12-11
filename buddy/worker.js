@@ -3,7 +3,7 @@
    - Mini App'ten gelen istekleri Telegram imzasıyla (initData) doğrular → kimse başkası adına işlem yapamaz
    - Kartları saklar; kullanıcı adı ve net fotoğrafı SADECE kartı açan (hak harcayan) kişiye gönderir
    - Telegram Yıldızı ile ödeme alır (hak sadece Telegram "ödeme tamamlandı" bildirimi gelince eklenir)
-   - Davetleri sayar (davet edilen 7 gün içinde 2 gün açıp toplam 30 dk çalışırsa geçerli; her 10 geçerli davete 1 hak)
+   - Davetleri sayar (davet edilen 7 gün içinde 2 gün açıp toplam 30 dk çalışırsa geçerli; her 5 geçerli davete 1 hak)
    - Bildirimleri yöneticiye (ADMIN_ID) iletir; yönetici kartı kaldırabilir / kullanıcıyı engelleyebilir
    Ortam değişkenleri (wrangler.toml / secret): BOT_TOKEN (gizli), WEBHOOK_SECRET (gizli), ADMIN_ID, STAR_PRICE,
    ALLOWED_ORIGINS, APP_LINK, TG_API (test için) */
@@ -13,7 +13,7 @@ const KPSS = new Map(DATA.kpss);
 const SLOTS = new Map(DATA.slots);
 const CITIES = new Map(DATA.cities.map(c => [c.n, new Set(c.d)]));
 const UNIS = new Set(DATA.unis), BOLUM = new Set(DATA.bolumler), AVATARS = new Set(DATA.avatars), HOURS = new Set(DATA.hours);
-const DAY = 864e5, SKIP_DAYS = 14, REF_WINDOW = 7 * DAY, REF_DAYS = 2, REF_MIN = 30, REF_PER_CREDIT = 10;
+const DAY = 864e5, SKIP_DAYS = 14, REF_WINDOW = 7 * DAY, REF_DAYS = 2, REF_MIN = 30, REF_PER_CREDIT = 5;
 const LOC_COOLDOWN = 7 * DAY;      // il/ilçe en fazla 7 günde bir değiştirilebilir
 const SUPPORT_PER_DAY = 3;         // kişi başı günlük destek mesajı
 
@@ -107,7 +107,7 @@ async function ensureUser(env, id, startParam) {
 const packCredits = (u) => (u.purchases > 0 ? 2 : 1);   // ilk alım 1 hak, sonrakiler 2 hak (aynı fiyat)
 // Ücretsiz dönem: FREE_MODE="1" iken kart açmak hak harcamaz, kişi başı günde FREE_DAILY kart açılabilir; ödeme kapalıdır
 const isFree = (env) => env.FREE_MODE === "1";
-const freeDaily = (env) => Math.max(1, +env.FREE_DAILY || 3);
+const freeDaily = (env) => Math.max(1, +env.FREE_DAILY || 1);
 async function freeUsedToday(env, uid) {
   const start = Date.parse(trDay() + "T00:00:00+03:00");   // Türkiye saatiyle bugünün başı
   const r = await env.DB.prepare("SELECT COUNT(*) n FROM reveals WHERE viewer = ? AND at >= ?").bind(uid, start).first();
@@ -290,9 +290,12 @@ async function api(req, env, url) {
       const res = await env.DB.prepare(`INSERT OR IGNORE INTO reveals (viewer, cid, at) SELECT ?1, ?2, ?3
         WHERE (SELECT COUNT(*) FROM reveals WHERE viewer = ?1 AND at >= ?4) < ?5`).bind(uid, card.cid, now, start, freeDaily(env)).run();
       const now2 = await env.DB.prepare("SELECT 1 FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
-      if (!res.meta.changes && !now2) return err(`Bugünkü ${freeDaily(env)} ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙`, 429, { dailyLimit: true });
-      const left = Math.max(0, freeDaily(env) - await freeUsedToday(env, uid));
-      return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: user.credits, freeLeft: left });
+      if (res.meta.changes || now2) {
+        const left = Math.max(0, freeDaily(env) - await freeUsedToday(env, uid));
+        return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: user.credits, freeLeft: left });
+      }
+      // günlük ücretsiz hak bitti: davetten kazanılmış hakkı varsa o kullanılır (aşağıdaki yol), yoksa yarın
+      if (user.credits < 1) return err(`Bugünkü ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙`, 429, { dailyLimit: true });
     }
     if (!already) {
       // tek işlemde: önce açma kaydı (zaten varsa yok sayılır), sadece YENİ kayıt olduysa 1 hak düşülür;
@@ -306,7 +309,8 @@ async function api(req, env, url) {
       if (!ok) return err("Kart açma hakkın kalmadı.", 402, { needCredits: true });
     }
     const u2 = await getUser(env, uid);
-    return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: u2.credits });
+    return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: u2.credits,
+      ...(isFree(env) ? { freeLeft: Math.max(0, freeDaily(env) - await freeUsedToday(env, uid)) } : {}) });
   }
   if (path === "revealed" && method === "GET") {
     const cid = url.searchParams.get("cid") || "";
@@ -450,7 +454,7 @@ const TERMS = `<b>KPSS & YKS Asistanı — Buddy Kullanım Koşulları</b>
 4. Hak iadesi yapılmaz. Hatalı/çift çekim gibi ödeme sorunlarında /paysupport yazarak bize ulaşabilirsin.
 5. Kartında telefon numarası, adres veya uygunsuz içerik paylaşmak yasaktır. Bildirilen kartlar incelenir; kurallara uymayan kart kaldırılır ve kullanıcı engellenebilir.
 6. Tanımadığın kişilerle kişisel bilgilerini, konumunu ve fotoğraflarını paylaşırken dikkatli ol. Buddy üzerinden kurulan iletişimin sorumluluğu kullanıcılara aittir.
-7. 10 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) durumunda 1 hak kazanırsın.
+7. 5 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) durumunda 1 hak kazanırsın.
 8. Telegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları için /paysupport kullan.`;
 
 async function telegramUpdate(req, env) {

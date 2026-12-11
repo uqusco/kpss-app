@@ -1680,7 +1680,8 @@ async function renderBuddyView(refresh){
   ({ browse: bBrowse, mine: bMineView, opened: bOpened, shop: bShop })[B.view]();
 }
 // üstteki hak göstergesi: ücretsiz dönemde bugün kalan ücretsiz kart sayısı
-function bCreditText(){ bCredit.textContent = B.me.free ? `🎁 ${B.me.freeLeft}/${B.me.freeDaily} bugün` : `💎 ${B.me.credits} hak`; }
+// ücretsiz dönemde: bugünkü ücretsiz hak + davetten kazanılan haklar
+function bCreditText(){ bCredit.textContent = B.me.free ? `🎁 ${B.me.freeLeft + (B.me.credits || 0)} hak` : `💎 ${B.me.credits} hak`; }
 const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? "⛔" : "⚠️"}</div><p>${esc(e.message)}</p>
   ${e.data?.banned ? "" : `<button class="ghost" onclick="renderBuddyView(true)">Tekrar dene</button>`}</div>`;
 
@@ -1751,10 +1752,11 @@ const bDrop = (cid) => { B.deck = B.deck.filter(x => x.cid !== cid); };   // kar
 function bReveal(){
   const c = B.deck[0]; if (!c || B.busy) return;   // çift dokunuşta ikinci onay açılmaz
   const free = B.me.free;
-  if (free && B.me.freeLeft < 1) return say(`Bugünkü ${B.me.freeDaily} ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙`);
+  if (free && B.me.freeLeft < 1 && B.me.credits < 1) return say("Bugünkü ücretsiz kart açma hakkını kullandın. Yarın tekrar gel! 🌙 Arkadaşlarını davet ederek fazladan hak kazanabilirsin.");
   if (!free && B.me.credits < 1) return ask("Kart açma hakkın kalmadı. Hak almak ister misin?", () => bGo("shop"));
-  const q = free
-    ? `Bu kartı açmak istiyor musun? Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür. (Bugün ${B.me.freeLeft} ücretsiz hakkın kaldı)`
+  const q = free && B.me.freeLeft > 0
+    ? "Bu kartı açmak istiyor musun? Bugünkü ücretsiz hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür."
+    : free ? `Bugünkü ücretsiz hakkın bitti. Davetten kazandığın 1 hak kullanılacak (${B.me.credits} hakkın var). Devam edilsin mi?`
     : "Bu kartı açmak için 1 hakkın kullanılacak. Açılınca fotoğraf netleşir ve iletişim kullanıcı adı görünür. Devam edilsin mi?";
   B.busy = true;
   ask(q, async () => {
@@ -1982,23 +1984,23 @@ const BUDDY_TERMS = [
   "Hak iadesi yapılmaz. Hatalı/çift çekim gibi ödeme sorunlarında bota /paysupport yazarak ulaşabilirsin.",
   "Kartında telefon numarası, adres veya uygunsuz içerik paylaşmak yasaktır. Bildirilen kartlar incelenir; kurallara uymayan kart kaldırılır ve kullanıcı engellenebilir.",
   "Tanımadığın kişilerle kişisel bilgilerini, konumunu ve fotoğraflarını paylaşırken dikkatli ol. Buddy üzerinden kurulan iletişimin sorumluluğu kullanıcılara aittir.",
-  "10 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) durumunda 1 hak kazanırsın.",
+  "5 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) durumunda 1 hak kazanırsın.",
   "Telegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları için bota /paysupport yaz.",
 ];
 function bShop(){
   const me = B.me, inv = me.invite, toNext = inv.perCredit - (inv.valid % inv.perCredit);
   const inviteCard = `<div class="card"><h2>🎁 Arkadaşını davet et${me.free ? "" : ", hak kazan"}</h2>
       <p class="muted" style="margin:0 0 10px">${me.free
-        ? `Buddy ne kadar kalabalık olursa o kadar iyi çalışma arkadaşı bulursun. Davetlerin şimdiden sayılıyor: ücretli döneme geçildiğinde her ${inv.perCredit} geçerli davet için <b>1 hak</b> kazanırsın (geçerli: arkadaşın 7 gün içinde en az 2 gün ve toplam 30 dk çalışırsa).`
+        ? `Linkinle gelen ${inv.perCredit} arkadaşın uygulamayı kullanmaya başlarsa <b>1 fazladan kart açma hakkı</b> kazanırsın. Arkadaşın 7 gün içinde 2 gün girip toplam 30 dk çalışırsa geçerli sayılır.`
         : `${inv.perCredit} arkadaşın linkinle gelip uygulamayı kullanmaya başlarsa (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) <b>1 hak</b> kazanırsın.`}</p>
       <div class="row" style="justify-content:space-between"><b>Geçerli davet: ${inv.valid}</b><span class="muted">${inv.pending} kişi henüz başlamadı</span></div>
       <div class="bar" style="margin:8px 0"><i style="width:${((inv.valid % inv.perCredit) / inv.perCredit) * 100}%"></i></div>
-      ${me.free ? "" : `<p class="muted" style="margin:0 0 10px">Sonraki hakka ${toNext} geçerli davet kaldı${inv.rewarded ? ` · Davetten kazandığın: ${inv.rewarded} hak` : ""}</p>`}
+      ${`<p class="muted" style="margin:0 0 10px">Sonraki hakka ${toNext} geçerli davet kaldı${inv.rewarded ? ` · Davetten kazandığın: ${inv.rewarded} hak` : ""}</p>`}
       <div class="bcontact" style="font-size:13px">${esc(inv.link)}</div>
       <div class="grid2" style="margin-top:10px"><button onclick="bShareInvite()">📤 Paylaş</button><button class="ghost" onclick="bCopy('${esc(inv.link)}')">Kopyala</button></div></div>`;
   if (me.free) {
     bBody.innerHTML = `<div class="card bprice" style="margin-top:12px"><div style="font-size:40px">🎉</div><h2 style="margin:4px 0">Buddy şu an ücretsiz!</h2>
-      <p class="muted" style="margin:0">Her gün <b>${me.freeDaily} kart</b> açabilirsin. Bugün <b>${me.freeLeft}</b> hakkın kaldı, hakların her gece yenilenir.</p></div>${inviteCard}`;
+      <p class="muted" style="margin:0">Her gün <b>${me.freeDaily} kart</b> ücretsiz açabilirsin, her gece yenilenir. Bugünkü ücretsiz hakkın: <b>${me.freeLeft}</b>${me.credits ? ` · Davetten kazandığın: <b>${me.credits}</b> hak` : ""}</p></div>${inviteCard}`;
     return;
   }
   bBody.innerHTML = `<div class="card"><h2>💎 Kart açma hakkı</h2>
