@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS users (
   terms_at INTEGER,                     -- kullanım koşullarını kabul zamanı
   loc TEXT, loc_at INTEGER,             -- en son il|ilçe ve değişme zamanı (7 günde bir)
   gender TEXT,                          -- k | e (bir kez seçilir, değiştirilemez)
-  gpref TEXT NOT NULL DEFAULT 'all'     -- all | k | e (görmek istediği cinsiyet; iki yönlü)
+  gpref TEXT NOT NULL DEFAULT 'all',    -- all | k | e (görmek istediği cinsiyet; iki yönlü)
+  notified_at INTEGER                   -- son 'kartın açıldı' bildirimi (10 dakikada bir)
 );
 CREATE TABLE IF NOT EXISTS activity (
   user_id INTEGER NOT NULL, day TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, first_at INTEGER,

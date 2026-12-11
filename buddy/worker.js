@@ -94,6 +94,17 @@ async function tg(env, method, body) {
 }
 const send = (env, chat_id, text, extra = {}) => tg(env, "sendMessage", { chat_id, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
 const escH = (s) => String(s ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const NOTIFY_GAP = 10 * 60 * 1000;   // kart sahibine "kartın açıldı" mesajı en fazla 10 dakikada bir
+// kartı yeni açılan kişiye haber ver — açanın kim olduğu SÖYLENMEZ; kısa sürede çok açılırsa mesaj yağmuru olmaz
+async function notifyOwner(env, card, now) {
+  try {
+    const ok = await env.DB.prepare("UPDATE users SET notified_at = ?1 WHERE id = ?2 AND (notified_at IS NULL OR notified_at < ?3)")
+      .bind(now, card.user_id, now - NOTIFY_GAP).run();
+    if (!ok.meta.changes) return;
+    await send(env, card.user_id, `👀 <b>${escH(card.exam.toUpperCase())} Buddy kartın açıldı!</b>\nBiri kullanıcı adını gördü, sana yazabilir. 💬\n\n🔒 Tanımadığın kişilerle adres, telefon gibi kişisel bilgilerini paylaşma.`,
+      { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } });
+  } catch (e) { console.error("notify", e); }
+}
 
 /* ---------------- kullanıcı ---------------- */
 async function getUser(env, id) { return env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first(); }
@@ -329,6 +340,7 @@ async function api(req, env, url) {
         WHERE (SELECT COUNT(*) FROM reveals WHERE viewer = ?1 AND at >= ?4) < ?5`).bind(uid, card.cid, now, start, freeDaily(env)).run();
       const now2 = await env.DB.prepare("SELECT 1 FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
       if (res.meta.changes || now2) {
+        if (res.meta.changes) await notifyOwner(env, card, now);   // yeni açıldı (tekrar bakmada mesaj gitmez)
         const left = Math.max(0, freeDaily(env) - await freeUsedToday(env, uid));
         return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: user.credits, freeLeft: left });
       }
@@ -343,8 +355,9 @@ async function api(req, env, url) {
         env.DB.prepare("UPDATE users SET credits = credits - 1 WHERE id = ?1 AND credits > 0 AND changes() > 0").bind(uid),
         env.DB.prepare("DELETE FROM reveals WHERE viewer = ?1 AND cid = ?2 AND at = ?3 AND changes() = 0").bind(uid, card.cid, now),
       ]);
-      const ok = await env.DB.prepare("SELECT 1 FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
+      const ok = await env.DB.prepare("SELECT at FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
       if (!ok) return err("Kart açma hakkın kalmadı.", 402, { needCredits: true });
+      if (ok.at === now) await notifyOwner(env, card, now);   // bu istekle yeni açıldı
     }
     const u2 = await getUser(env, uid);
     return json({ card: { ...publicCard(card), contact: card.contact, photo: card.photo || null }, credits: u2.credits,
