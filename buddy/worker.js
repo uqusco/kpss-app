@@ -25,21 +25,34 @@ const launchAt = (env) => { const t = Date.parse(env.LAUNCH_AT || ""); return is
 const preLaunch = (env, now = Date.now()) => now < launchAt(env);
 const launchText = (env) => new Date(launchAt(env)).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "Europe/Istanbul" });
 
+const LAUNCH_BATCH = 40;   // Workers ücretsiz planında bir çalışmada en fazla 50 dış istek; kalanlar 5 dk sonraki çalışmada
 async function launchNotify(env) {
   if (!launchAt(env) || preLaunch(env)) return;
   const st = await env.DB.prepare("SELECT v FROM settings WHERE k = 'launch_sent'").first();
   if (st?.v === "done") return;
-  let last = +(st?.v || 0);
-  // her çalışmada en fazla 200 kişi (Telegram sınırı ve işlem süresi); kalanlar bir sonraki çalışmada
-  const rows = await env.DB.prepare(`SELECT DISTINCT c.user_id FROM cards c JOIN users u ON u.id = c.user_id
-    WHERE u.banned = 0 AND c.hidden = 0 AND c.user_id > ?1 ORDER BY c.user_id LIMIT 200`).bind(last).all();
-  for (const r of rows.results) {
-    await send(env, r.user_id, "🚀 <b>Buddy açıldı!</b>\nArtık kartlara bakıp çalışma arkadaşını bulabilirsin. 🎲 <b>Rastgele eşleş</b>'i de dene!",
-      { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } }).catch(() => {});
-    last = r.user_id;
-    await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('launch_sent', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(String(last)).run();
+  // kilit: üst üste binen iki çalışma aynı kişilere iki kez mesaj atmasın (5 dk sonra kendiliğinden düşer)
+  const now = Date.now();
+  await env.DB.prepare("INSERT OR IGNORE INTO settings (k, v) VALUES ('launch_lock', '0')").run();
+  const lock = await env.DB.prepare("UPDATE settings SET v = ?1 WHERE k = 'launch_lock' AND CAST(v AS INTEGER) < ?2").bind(String(now), now - 5 * 60000).run();
+  if (!lock.meta.changes) return;
+  try {
+    let last = +((await env.DB.prepare("SELECT v FROM settings WHERE k = 'launch_sent'").first())?.v || 0);
+    const rows = await env.DB.prepare(`SELECT DISTINCT c.user_id FROM cards c JOIN users u ON u.id = c.user_id
+      WHERE u.banned = 0 AND c.hidden = 0 AND c.published = 1 AND c.user_id > ?1 ORDER BY c.user_id LIMIT ?2`).bind(last, LAUNCH_BATCH).all();
+    for (const r of rows.results) {
+      const res = await send(env, r.user_id, "🚀 <b>Buddy açıldı!</b>\nArtık kartlara bakıp çalışma arkadaşını bulabilirsin. 🎲 <b>Rastgele eşleş</b>'i de dene!",
+        { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } });
+      // geçici hata (429, sunucu hatası, ağ): imleç ilerlemez, bir sonraki çalışmada bu kişiden devam edilir.
+      // kalıcı hata (kişi botu engellemiş / sohbet yok: 400, 403): atlanır
+      const code = res?.error_code;
+      if (!res?.ok && !(code === 400 || code === 403)) return;
+      last = r.user_id;
+      await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('launch_sent', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(String(last)).run();
+    }
+    if (rows.results.length < LAUNCH_BATCH) await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('launch_sent', 'done') ON CONFLICT(k) DO UPDATE SET v = 'done'").run();
+  } finally {
+    await env.DB.prepare("UPDATE settings SET v = '0' WHERE k = 'launch_lock'").run();
   }
-  if (rows.results.length < 200) await env.DB.prepare("INSERT INTO settings (k, v) VALUES ('launch_sent', 'done') ON CONFLICT(k) DO UPDATE SET v = 'done'").run();
 }
 
 export default {
@@ -88,7 +101,7 @@ const trDay = (t = Date.now()) => new Date(t + 3 * 36e5).toISOString().slice(0, 
 const rid = (n = 12) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""); };
 
 // Telegram Mini App imzası (https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
-export async function verifyInitData(initData, token, maxAgeSec = 7 * 86400) {
+export async function verifyInitData(initData, token, maxAgeSec = 86400) {   // 24 saat: sızan oturum verisi kısa süre işe yarasın
   if (!initData || !token) return null;
   const p = new URLSearchParams(initData), hash = p.get("hash");
   if (!hash) return null;
@@ -221,6 +234,14 @@ const publicCard = (r) => ({
 // kart sahibinin tercihi bakanın cinsiyetine uymalı VE bakanın tercihi kart sahibinin cinsiyetine uymalı.
 // (Örn. "Kadın" diyen bir kadını erkekler hiç görmez.) ?G = bakanın cinsiyeti, ?P = bakanın tercihi
 const GENDER_SQL = (G, P) => `(u.gpref = 'all' OR u.gpref = ${G}) AND (${P} = 'all' OR c.gender = ${P})`;
+const OWNER_OK = (G) => `(u.gpref = 'all' OR u.gpref = ${G})`;   // sadece kart sahibinin tercihi
+// "Açtıklarım": kart sahibi kartı yayından kaldırdıysa, engellendiyse, birini bildirdiyse ya da tercihini
+// değiştirip bakanı artık kabul etmiyorsa önceden açanlar da güncel bilgilerini göremez (?1 = bakan, ?3 = bakanın cinsiyeti)
+const REVEALED_OK = `c.hidden = 0 AND c.published = 1 AND u.banned = 0 AND ${OWNER_OK("?3")}
+  AND c.user_id NOT IN (SELECT b FROM blocks WHERE a = ?1) AND c.user_id NOT IN (SELECT a FROM blocks WHERE b = ?1)`;
+// kendi kartı kaldırılmış ya da yayında değilse başkalarının kartlarına bakamaz (görünmeden bakmak olmasın)
+const ownInactive = (mine) => mine.hidden ? err("Kartın yönetici tarafından kaldırıldığı için kartlara bakamazsın.", 403, { hidden: true })
+  : !mine.published ? err("Kartlara bakmak için kartının yayında olması gerekir. Kartım bölümünden tekrar yayınla.", 409, { unpublished: true }) : null;
 const ownCard = (r) => r && ({ ...publicCard(r), goalRaw: JSON.parse(r.goal), slotKey: r.slot, contact: r.contact, il: r.il, ilce: r.ilce,
   photo: r.photo || null, published: !!r.published, hidden: !!r.hidden });
 
@@ -242,7 +263,8 @@ async function api(req, env, url) {
     const cards = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ?").bind(uid).all();
     const pending = await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 0 AND first_seen > ?").bind(uid, now - REF_WINDOW).first();
     const revealed = await env.DB.prepare(
-      "SELECT c.*, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid WHERE r.viewer = ? AND c.hidden = 0 ORDER BY r.at DESC LIMIT 200").bind(uid).all();
+      `SELECT c.*, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid JOIN users u ON u.id = c.user_id
+       WHERE r.viewer = ?1 AND ${REVEALED_OK} ORDER BY r.at DESC LIMIT 200`).bind(uid, null, user.gender || null).all();
     const byExam = { kpss: null, yks: null, ags: null, dgs: null };
     for (const c of cards.results) byExam[c.exam] = ownCard(c);
     return json({
@@ -274,11 +296,14 @@ async function api(req, env, url) {
       const days = Math.ceil((LOC_COOLDOWN - (now - user.loc_at)) / DAY);
       return err(`İl/ilçeni ${days} gün sonra tekrar değiştirebilirsin.`, 429, { locLocked: true });
     }
-    // cinsiyet bir kez seçilir, sonra değiştirilemez (biri kendini başka cinsiyette gösterip "sadece kızlar" kartlarına bakamasın)
-    if (user.gender && user.gender !== c.gender)
+    // cinsiyet bir kez seçilir, sonra değiştirilemez (biri kendini başka cinsiyette gösterip "sadece kızlar" kartlarına bakamasın).
+    // önce kişiye yazılır (ilk yazan kazanır), sonra veritabanındaki değer okunur: aynı anda gönderilen iki farklı cinsiyet kabul edilmez
+    await env.DB.prepare("UPDATE users SET gender = COALESCE(gender, ?1) WHERE id = ?2").bind(c.gender, uid).run();
+    const g = (await env.DB.prepare("SELECT gender FROM users WHERE id = ?").bind(uid).first())?.gender;
+    if (g !== c.gender)
       return err("Cinsiyet sonradan değiştirilemez. Yanlışlık olduysa bota /support yaz.", 409, { genderLocked: true });
     if (user.loc !== loc) await env.DB.prepare("UPDATE users SET loc = ?, loc_at = ? WHERE id = ?").bind(loc, now, uid).run();
-    await env.DB.prepare("UPDATE users SET gender = COALESCE(gender, ?1), gpref = ?2 WHERE id = ?3").bind(c.gender, c.gpref, uid).run();
+    await env.DB.prepare("UPDATE users SET gpref = ?1 WHERE id = ?2").bind(c.gpref, uid).run();
     if (ex) {
       // keep: yeni fotoğraf gönderilmedi, eskisi korunur
       await env.DB.prepare(`UPDATE cards SET goal=?1, slot=?2, hours=?3, ctype=?4, contact=?5, il=?6, ilce=?7, avatar=?8,
@@ -307,8 +332,9 @@ async function api(req, env, url) {
 
   if (path === "cards" && method === "GET") {
     if (!EXAMS.includes(exam)) return err("Sınav türü hatalı.");
-    const mine = await env.DB.prepare("SELECT il, ilce, published FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).first();
+    const mine = await env.DB.prepare("SELECT il, ilce, published, hidden FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).first();
     if (!mine) return err("Kartlara bakmak için önce kendi kartını oluştur.", 409, { needCard: true });
+    const inactive = ownInactive(mine); if (inactive) return inactive;
     const rows = await env.DB.prepare(`
       SELECT c.* FROM cards c
       JOIN users u ON u.id = c.user_id
@@ -328,8 +354,9 @@ async function api(req, env, url) {
   // yakında geçilmemiş) kartlar arasından konuma bakmadan rastgele biri seçilir; açma işlemi /reveal ile (hak orada düşer)
   if (path === "random" && method === "GET") {
     if (!EXAMS.includes(exam)) return err("Sınav türü hatalı.");
-    const mine = await env.DB.prepare("SELECT 1 FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).first();
+    const mine = await env.DB.prepare("SELECT published, hidden FROM cards WHERE user_id = ? AND exam = ?").bind(uid, exam).first();
     if (!mine) return err("Eşleşmek için önce kendi kartını oluştur.", 409, { needCard: true });
+    const inactive = ownInactive(mine); if (inactive) return inactive;
     const row = await env.DB.prepare(`
       SELECT c.cid FROM cards c JOIN users u ON u.id = c.user_id
       WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND c.user_id <> ?2
@@ -344,7 +371,12 @@ async function api(req, env, url) {
   }
   if (path === "skip" && method === "POST") {
     if (!/^[a-z0-9]{12}$/.test(body.cid || "")) return err("Kart bulunamadı.", 404);
-    await env.DB.prepare("INSERT OR REPLACE INTO skips (viewer, cid, at) VALUES (?, ?, ?)").bind(uid, body.cid, now).run();
+    // uydurma kimlikle tablo şişirilemesin: sadece var olan kart; süresi geçmiş kayıtlar silinir
+    if (!(await env.DB.prepare("SELECT 1 FROM cards WHERE cid = ?").bind(body.cid).first())) return err("Kart bulunamadı.", 404);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM skips WHERE viewer = ?1 AND at < ?2").bind(uid, now - SKIP_DAYS * DAY),
+      env.DB.prepare("INSERT OR REPLACE INTO skips (viewer, cid, at) VALUES (?, ?, ?)").bind(uid, body.cid, now),
+    ]);
     return json({ ok: true });
   }
   if (path === "skips/reset" && method === "POST") {
@@ -356,13 +388,18 @@ async function api(req, env, url) {
     // cinsiyet tercihi açarken de geçerli: listede görünmeyen kart kimliği bilinerek açılamaz (önceden açılmışsa tekrar görülebilir)
     const card = await env.DB.prepare(`SELECT c.* FROM cards c JOIN users u ON u.id = c.user_id
       WHERE c.cid = ?1 AND c.hidden = 0 AND c.published = 1 AND u.banned = 0
-        AND (${GENDER_SQL("?2", "?3")} OR EXISTS (SELECT 1 FROM reveals WHERE viewer = ?4 AND cid = c.cid))`)
+        AND (${GENDER_SQL("?2", "?3")} OR (${OWNER_OK("?2")} AND EXISTS (SELECT 1 FROM reveals WHERE viewer = ?4 AND cid = c.cid)))`)
       .bind(body.cid || "", user.gender || null, user.gpref || "all", uid).first();
     if (!card) return err("Bu kart artık yayında değil.", 404);
     if (card.user_id === uid) return err("Kendi kartını açamazsın.");
     const blocked = await env.DB.prepare("SELECT 1 FROM blocks WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)").bind(uid, card.user_id).first();
     if (blocked) return err("Bu kart artık yayında değil.", 404);
     const already = await env.DB.prepare("SELECT 1 FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
+    if (!already) {   // yeni açma: önce kendi kartın (bu sınavda, yayında) olmalı — "önce kendin görün" kuralı
+      const mine = await env.DB.prepare("SELECT published, hidden FROM cards WHERE user_id = ? AND exam = ?").bind(uid, card.exam).first();
+      if (!mine) return err("Kart açmak için önce kendi kartını oluştur.", 409, { needCard: true });
+      const inactive = ownInactive(mine); if (inactive) return inactive;
+    }
     if (!already && isFree(env)) {
       // ücretsiz dönem: günlük sınır (sayım ve kayıt tek işlemde; aynı kart için eşzamanlı istekte hata yerine yok sayılır)
       const start = Date.parse(trDay() + "T00:00:00+03:00");
@@ -395,7 +432,8 @@ async function api(req, env, url) {
   }
   if (path === "revealed" && method === "GET") {
     const cid = url.searchParams.get("cid") || "";
-    const row = await env.DB.prepare("SELECT c.* FROM reveals r JOIN cards c ON c.cid = r.cid WHERE r.viewer = ? AND r.cid = ? AND c.hidden = 0").bind(uid, cid).first();
+    const row = await env.DB.prepare(`SELECT c.* FROM reveals r JOIN cards c ON c.cid = r.cid JOIN users u ON u.id = c.user_id
+      WHERE r.viewer = ?1 AND r.cid = ?2 AND ${REVEALED_OK}`).bind(uid, cid, user.gender || null).first();
     if (!row) return err("Kart bulunamadı.", 404);
     return json({ card: { ...publicCard(row), contact: row.contact, photo: row.photo || null } });
   }
@@ -637,7 +675,7 @@ async function telegramUpdate(req, env) {
         else {
           await env.DB.prepare("INSERT INTO support (user_id, at) VALUES (?, ?)").bind(uid, Date.now()).run();
           const ad = await adminChat(env);
-          if (ad) await send(env, ad, `🛟 <b>Destek talebi</b> (${escH(c)})\nKullanıcı: <code>${uid}</code>\n${escH(arg).slice(0, 1500)}\n\nCevap: <code>/cevap ${uid} mesaj</code>`);
+          if (ad) await send(env, ad, `🛟 <b>Destek talebi</b> (${escH(c)})\nKullanıcı: <code>${uid}</code>\n${escH(arg.slice(0, 1500))}\n\nCevap: <code>/cevap ${uid} mesaj</code>`);
           await send(env, uid, "✅ Mesajın iletildi. En kısa sürede bu sohbetten cevap verilecek.");
         }
       }
