@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KPSS & YKS Asistanı · LGS, YKS, DGS, KPSS, AGS</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+/* Telegram dışında (Play Store / tarayıcı) açılınca: uygulama bilgisi (manifest) ve ikonlar. Telegram içinde hiçbir şey eklenmez. */
+if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) {
+  [["manifest", "manifest.json"], ["icon", "icon-192.png"], ["apple-touch-icon", "icon-192.png"]].forEach(([r, h]) => {
+    const l = document.createElement("link"); l.rel = r; l.href = h; document.head.appendChild(l);
+  });
+  const m = document.createElement("meta"); m.name = "theme-color"; m.content = "#2481cc"; document.head.appendChild(m);
+}
+</script>
 <style>
 :root{
   --bg: var(--tg-theme-bg-color, #ffffff);
@@ -785,6 +794,8 @@ if (tg) {
     if (u?.first_name) document.getElementById("hello").textContent = `Merhaba ${u.first_name}! ${QUOTES[new Date().getDate()%QUOTES.length]}`;
   }
 }
+// Telegram dışında (Play Store uygulaması / tarayıcı): Buddy düğmesi gizlenir (Buddy sadece Telegram içinde çalışır)
+if (!inTG) { const bb = document.querySelector('#modeSeg button[data-view="buddy"]'); if (bb) bb.style.display = "none"; }
 const haptic = (t="light") => { try { if (can("6.1")) tg.HapticFeedback.impactOccurred(t); } catch(e){} };
 const hapticOk = () => { try { if (can("6.1")) tg.HapticFeedback.notificationOccurred("success"); } catch(e){} };
 // Telegram'ın kendi pencereleri (eski sürümde ya da tarayıcıda normal pencereye düşer).
@@ -2555,6 +2566,10 @@ buddyPing();   // davet sayımı için (Telegram içinde ve sunucu ayarlıysa)
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { tick(); runSync(); } else store.flush(); });
 window.addEventListener("pagehide", () => store.flush());
 try { if (inTG) { tg.onEvent("activated", runSync); tg.onEvent("deactivated", () => store.flush()); } } catch(e){}
+// Çevrimdışı açılış (Play Store uygulaması / tarayıcı). Telegram içinde kaydedilmez.
+if (!inTG && "serviceWorker" in navigator && window.isSecureContext) {
+  try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch(e){}
+}
 </script>
 </body>
 </html>
