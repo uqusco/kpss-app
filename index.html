@@ -332,12 +332,18 @@ th{color:var(--hint);font-weight:500}
   </div>
 
   <div class="card">
-    <h2>⏱️ Çalışma Sayacı (Pomodoro)</h2>
+    <h2>⏱️ Pomodoro</h2>
     <div class="seg" id="pomoMode">
-      <button class="on" data-min="25">Odak 25</button>
-      <button data-min="50">Odak 50</button>
+      <button class="on" data-min="25" data-focus="1">25 dk</button>
+      <button data-min="50" data-focus="1">50 dk</button>
+      <button data-custom="1" data-focus="1" id="pomoCustomBtn">✏️ Özel</button>
       <button data-min="5">Mola 5</button>
       <button data-min="15">Mola 15</button>
+    </div>
+    <div id="pomoCustom" class="row" style="display:none;margin-top:10px;justify-content:center">
+      <label for="pomoCustomIn" style="margin:0;font-size:14px;color:var(--text)">Kaç dakika odaklanacaksın?</label>
+      <input id="pomoCustomIn" type="number" inputmode="numeric" min="1" max="180" step="1" style="width:84px;text-align:center" oninput="pomoCustomSet(this.value)">
+      <span class="muted">dk</span>
     </div>
     <div class="ring">
       <svg width="220" height="220"><circle cx="110" cy="110" r="96" stroke="var(--bg2)" stroke-width="12" fill="none"/>
@@ -978,7 +984,7 @@ const SYNC = {
   mode: "reg", exam: "reg", exam_yks: "reg", exam_ags: "reg", exam_dgs: "reg", exam_lgs: "reg",
   ptype: "reg", ptype_yks: "reg", ptype_ags: "reg", ptype_dgs: "reg", ptype_lgs: "reg",
   goal: "reg", goal_yks: "reg", goal_ags: "reg", goal_dgs: "reg", goal_lgs: "reg",
-  best: "reg", best_yks: "reg", best_ags: "reg", best_dgs: "reg", best_lgs: "reg", pomo: "reg",
+  best: "reg", best_yks: "reg", best_ags: "reg", best_dgs: "reg", best_lgs: "reg", pomo: "reg", pomo_custom: "reg",
   topics: "map", topics_yks: "map", topics_ags: "map", topics_dgs: "map", topics_lgs: "map", attempts: "map",
   plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map", plans_lgs: "map", plans_ales: "map", topics_ales: "map",
   exam_ales: "reg", ptype_ales: "reg", goal_ales: "reg", best_ales: "reg", log_ales: "cnt",
@@ -1377,12 +1383,27 @@ setInterval(tick, 1000);
 /* ---------- Pomodoro ---------- */
 const CIRC = 603.19;
 let pomo = { total: 25*60, left: 25*60, running: false, end: 0, timer: null, focus: true };
+// odak süresi: 25 / 50 dk ya da kişinin yazdığı süre (1–180 dk, bu cihazda hatırlanır)
+function pomoCustomMin(){ const v = Math.round(+store.get("pomo_custom", 0)); return v >= 1 && v <= 180 ? v : 0; }
+function pomoCustomLabel(){ const v = pomoCustomMin(); pomoCustomBtn.textContent = v ? `✏️ ${v} dk` : "✏️ Özel"; }
+function pomoSet(min, focus){ pomoStop(); pomo.total = pomo.left = min*60; pomo.focus = focus; pomoLabel.textContent = focus ? "Odak" : "Mola"; pomoDraw(); }
 document.querySelectorAll("#pomoMode button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#pomoMode button").forEach(x=>x.classList.toggle("on", x===b));
-  const min = +b.dataset.min; pomoStop();
-  pomo.total = pomo.left = min*60; pomo.focus = min >= 25;
-  pomoLabel.textContent = pomo.focus ? "Odak" : "Mola"; pomoDraw(); haptic();
+  pomoCustom.style.display = b.dataset.custom ? "flex" : "none";
+  if (b.dataset.custom) {
+    const v = pomoCustomMin() || 40; pomoCustomMin_inp().value = v; pomoSet(v, true);
+    setTimeout(() => { try { pomoCustomMin_inp().focus(); pomoCustomMin_inp().select(); } catch(e){} }, 30);
+  } else pomoSet(+b.dataset.min, !!b.dataset.focus);
+  haptic();
 });
+function pomoCustomMin_inp(){ return document.getElementById("pomoCustomIn"); }
+function pomoCustomSet(raw){
+  const v = Math.round(+raw);
+  if (!(v >= 1 && v <= 180)) return;   // yazarken geçici boş/yanlış değer: süre değişmez
+  store.set("pomo_custom", v); pomoCustomLabel();
+  if (!pomo.running) pomoSet(v, true);
+}
+pomoCustomLabel();
 function pomoDraw(){
   const m = Math.floor(pomo.left/60), s = Math.floor(pomo.left%60);
   pomoTime.textContent = `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
@@ -1429,7 +1450,7 @@ function pomoStats(){
   const today = dayKey(), old = store.get("pomo", {}), o = old.day === today ? old : { count: 0, min: 0 };
   return { day: today, count: (o.count || 0) + (store.get("pomo_n", {})[today] || 0), min: (o.min || 0) + (store.get("pomo_m", {})[today] || 0) };
 }
-function renderPomoStats(){ const st = pomoStats(); pomoToday.textContent = st.count; pomoMin.textContent = st.min; }
+function renderPomoStats(){ pomoCustomLabel(); const st = pomoStats(); pomoToday.textContent = st.count; pomoMin.textContent = st.min; }
 
 /* ---------- Puan hesaplama ---------- */
 let vals = {};   // girilen doğru/yanlışlar: { testId: [doğru, yanlış] } — puan türü değişince korunur
