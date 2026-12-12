@@ -299,7 +299,7 @@ const SLOW = "Çok hızlı işlem yapıyorsun. Birkaç saniye bekleyip tekrar de
    Kod uygulamaya hiç gönderilmez: linki başkasına gönderip "onayla" diyen biri kodu bilmeden hesaba giremez.
    Yanlış kodda en fazla 5 deneme. Sunucuda anahtarın sadece SHA-256'sı saklanır; kişi başı en fazla 5 cihaz;
    yeni girişte bot haber verir, /cikis bütün cihazlardan çıkarır. */
-const LOGIN_TTL = 10 * 60 * 1000, SESSION_TTL = 180 * DAY, LOGIN_TRIES = 5, MAX_SESSIONS = 5;
+const LOGIN_TTL = 10 * 60 * 1000, SESSION_TTL = 180 * DAY, SESSION_MAX = 365 * DAY, LOGIN_TRIES = 5, MAX_SESSIONS = 5;   // kullanılmayan oturum 180 günde, her oturum en geç 1 yılda düşer
 // IP anahtarı: IPv6'da /64 öneki (bir ev/telefon sınırsız adres alabilir; sınır adres değiştirerek aşılmasın)
 const ipPrefix = (req) => { const ip = req.headers.get("cf-connecting-ip") || "?"; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64" : ip; };
 const sha256 = async (s) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc(s))));
@@ -309,7 +309,7 @@ const code6 = () => { const a = new Uint32Array(1), lim = 4294967296 - (42949672
 async function sessionUser(env, header) {
   const m = /^Bearer ([a-z0-9]{32})$/.exec(header || ""); if (!m) return null;
   const th = await sha256(m[1]), now = Date.now();
-  const r = await env.DB.prepare("SELECT user_id, last_seen FROM sessions WHERE th = ?1 AND last_seen > ?2").bind(th, now - SESSION_TTL).first();
+  const r = await env.DB.prepare("SELECT user_id, last_seen FROM sessions WHERE th = ?1 AND last_seen > ?2 AND created > ?3").bind(th, now - SESSION_TTL, now - SESSION_MAX).first();
   if (!r) return null;
   if (now - r.last_seen > DAY) await env.DB.prepare("UPDATE sessions SET last_seen = ?1 WHERE th = ?2").bind(now, th).run();   // kullanıldıkça süre uzar
   return { user: { id: r.user_id }, startParam: "", via: "session", th };
@@ -319,7 +319,7 @@ async function cleanupLogins(env) {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM logins WHERE created < ?").bind(now - LOGIN_TTL),
-    env.DB.prepare("DELETE FROM sessions WHERE last_seen < ?").bind(now - SESSION_TTL),
+    env.DB.prepare("DELETE FROM sessions WHERE last_seen < ? OR created < ?").bind(now - SESSION_TTL, now - SESSION_MAX),
     env.DB.prepare("DELETE FROM skips WHERE at < ?").bind(now - SKIP_DAYS * DAY),
     env.DB.prepare("DELETE FROM email_logins WHERE created < ?").bind(now - LOGIN_TTL),
     env.DB.prepare("DELETE FROM mail_log WHERE at < ?").bind(now - DAY),
@@ -454,6 +454,10 @@ async function loginApi(req, env, path) {
     if (!/^[a-f0-9]{32}$/.test(nonce)) return err("Giriş bilgisi hatalı. Tekrar dene.", 400);
     const c = await verifyGoogle(env, body.credential).catch(e => { console.error("google", String(e.message || e).slice(0, 40)); return null; });
     if (!c || c.nonce !== nonce) return err("Google ile giriş doğrulanamadı. Tekrar dene.", 401, { google: true });
+    // tek kullanımlık: aynı Google belgesi ikinci kez oturum açamaz (ele geçirilse bile). Belge zaten en fazla 10 dk geçerli;
+    // kayıt giriş denemeleriyle birlikte 10 dk sonra silinir. ("g:" öneki: Telegram giriş kimlikleriyle hiç eşleşmez)
+    const used = await env.DB.prepare("INSERT INTO logins (nonce, code, created) VALUES (?1, '', ?2) ON CONFLICT(nonce) DO NOTHING").bind("g:" + nonce, now).run();
+    if (!used.meta.changes) return err("Bu Google girişi zaten kullanıldı. Tekrar dene.", 401, { google: true });
     const email = c.email_verified === true && typeof c.email === "string" && EMAIL_RE.test(normEmail(c.email)) ? normEmail(c.email) : "";
     return issueSession(env, await accountFor(env, "google", c.sub, email), consent, { prov: "google", who: email });
   }
