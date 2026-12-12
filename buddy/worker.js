@@ -147,7 +147,7 @@ async function notifyOwner(env, card, now) {
   try {
     const ok = await env.DB.prepare("UPDATE users SET notified_at = ?1 WHERE id = ?2 AND (notified_at IS NULL OR notified_at < ?3)")
       .bind(now, card.user_id, now - NOTIFY_GAP).run();
-    if (!ok.meta.changes) return;
+    if (!ok.meta.changes || card.user_id < 0) return;   // Google/e-posta hesabı: Telegram'dan bildirim gönderilemez
     await send(env, card.user_id, `👀 <b>${escH(card.exam.toUpperCase())} Buddy kartın açıldı!</b>\nBiri kullanıcı adını gördü, sana yazabilir. 💬\n\n🔒 Tanımadığın kişilerle adres, telefon gibi kişisel bilgilerini paylaşma.`,
       { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } });
   } catch (e) { console.error("notify", e); }
@@ -327,8 +327,8 @@ async function cleanupLogins(env) {
 }
 
 /* ---------------- Google ve e-posta ile giriş (Telegram dışı) ----------------
-   Bu hesapların kimliği EKSİ sayıdır (Telegram kimlikleriyle karışmaz). Uygulama verileri (kv) çalışır; Buddy kartları
-   Telegram üzerinden iletişim kurduğu için Buddy sadece Telegram hesabıyla kullanılır.
+   Bu hesapların kimliği EKSİ sayıdır (Telegram kimlikleriyle karışmaz). Uygulama verileri ve Buddy aynen çalışır
+   (kartta iletişim Telegram ya da WhatsApp olabilir); sadece Telegram botundan gelen bildirimler bu hesaplara gitmez.
    Aynı doğrulanmış e-posta Google ile de, kodla da gelse aynı hesaba girer. */
 const CONSENT_RE = /^\d{4}-\d{2}-\d{2}$/;   // kabul edilen Gizlilik Politikası sürümü (tarih)
 const CONSENT_MSG = "Devam etmek için Gizlilik Politikası'nı kabul etmelisin.";
@@ -520,16 +520,6 @@ async function api(req, env, url, ctx) {
   const path = url.pathname.slice(5), method = req.method;
   // uygulama verisi eşitlemesi (kv/*) ayrı sayılır: çok değişiklik yapan biri Buddy'de "yavaşla" uyarısı almasın
   if (!(await allowed(env.RL_USER, (path.startsWith("kv/") ? "k:" : "u:") + uid))) return err(SLOW, 429, { slow: true });
-  // Google / e-posta hesapları (eksi kimlik): sadece uygulama verileri, çıkış ve hesap silme. Buddy Telegram hesabı ister.
-  if (uid < 0) {
-    const body = method === "POST" ? await req.json().catch(() => ({})) : {};
-    if (path === "kv/get" && method === "POST") return kvGet(env, uid, body);
-    if (path === "kv/set" && method === "POST") return kvSet(env, uid, body);
-    if (path === "account/delete" && method === "POST") { await deleteAccount(env, uid); return json({ ok: true }); }
-    if (path === "logout" && method === "POST") { if (auth.th) await env.DB.prepare("DELETE FROM sessions WHERE th = ?").bind(auth.th).run(); return json({ ok: true }); }
-    if (path === "ping") return json({ ok: true, skipped: true });
-    return err("Buddy kartları Telegram üzerinden iletişim kurar. Buddy'yi kullanmak için Telegram hesabınla giriş yapmalısın.", 403, { needTelegram: true });
-  }
   // çalışma süresi (ping) sadece Buddy kullanan ya da davet linkiyle gelen kişiden alınır: yeni kayıt açmaz
   if (path === "ping" && !/^r_/.test(auth.startParam || "") && !(await getUser(env, uid))) return json({ ok: true, skipped: true });
   const user = await ensureUser(env, uid, auth.startParam);
@@ -874,7 +864,7 @@ async function checkReferral(env, user) {
     env.DB.prepare(`UPDATE users SET credits = credits + (CAST(ref_count / ?2 AS INTEGER) - ref_rewarded), ref_rewarded = CAST(ref_count / ?2 AS INTEGER)
       WHERE id = ?1 AND banned = 0 AND CAST(ref_count / ?2 AS INTEGER) > ref_rewarded`).bind(user.ref_by, REF_PER_CREDIT),
   ]);
-  if (res[2].meta.changes) await send(env, user.ref_by, `🎉 ${REF_PER_CREDIT} arkadaşın uygulamayı kullanmaya başladı. <b>1 Buddy kart açma hakkı</b> kazandın!`);
+  if (res[2].meta.changes && user.ref_by > 0) await send(env, user.ref_by, `🎉 ${REF_PER_CREDIT} arkadaşın uygulamayı kullanmaya başladı. <b>1 Buddy kart açma hakkı</b> kazandın!`);
 }
 
 // yönetici: bağlanmış gizli grup (settings.admin_chat); yoksa eski ADMIN_ID ayarı

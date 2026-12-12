@@ -2170,12 +2170,6 @@ async function renderBuddyView(refresh){
     bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">Buddy çok yakında burada! 🚀</p>`;
     return;
   }
-  if (!inTG && bProv() !== "tg") {   // Google / e-posta hesabı: Buddy'de iletişim Telegram üzerinden kurulur
-    bNotice.style.display = "block"; bApp.style.display = "none";
-    bNotice.innerHTML = `<h2>💎 Buddy</h2><p style="margin:0">Buddy'de çalışma arkadaşınla <b>Telegram üzerinden</b> iletişim kurulur. Bu yüzden Buddy'yi kullanmak için <b>Telegram hesabınla</b> giriş yapmalısın.</p>
-      <p class="muted" style="margin:8px 0 0">Ayarlar'dan çıkış yapıp "Telegram ile giriş yap"ı seçebilirsin. Telegram hesabının verileri bu hesaptan ayrıdır.</p>`;
-    return;
-  }
   bNotice.style.display = "none"; bApp.style.display = "block";
   if (B.deckExam !== mode) { B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; B.deckExam = mode; }   // üstteki KPSS/YKS ya da başka cihazdan sınav değiştiyse
   // sunucu cevap verene kadar en son bilinen moda (ücretsiz/ücretli) göre etiketler
@@ -2258,8 +2252,7 @@ function bLoginHome(errP){
      <p class="muted" style="margin:8px 0 0;font-size:12px">Telegram açılır, botta onaylarsın, bot sana bir kod verir. Telegram'da kullandığın Buddy kartların ve hakların burada da görünür.</p>
      ${o.google || o.email ? `<div class="or">ya da</div><div class="stack2">
        ${o.google ? `<button id="bGoogleBtn" class="gbtn" onclick="bGoogle()" ${dis}>${GLOGO}<span>Google ile giriş yap</span></button>` : ""}
-       ${emailPart}
-       <p class="muted" style="margin:0;font-size:12px">💎 Buddy (çalışma arkadaşı bulma) Telegram üzerinden iletişim kurduğu için sadece Telegram hesabıyla kullanılır.</p></div>` : ""}
+       ${emailPart}</div>` : ""}
      ${!ok ? `<p class="muted" style="margin:12px 0 0;font-size:12px;text-align:center">Giriş yapmak için önce yukarıdaki kutuyu işaretle.</p>` : ""}`;
 }
 function bEmailCodeView(errP){
