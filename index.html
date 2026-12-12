@@ -1372,7 +1372,8 @@ function tick(){
   const ex = currentExam(), target = new Date(ex.date);
   examName.textContent = ex.name;
   // prevTime: 2027 saati henüz duyurulmadı → geçen yılki saat kullanılır, ekranda not yazılmaz (kılavuz çıkınca güncellenir)
-  examDateTxt.textContent = target.toLocaleString("tr-TR",{dateStyle:"full",timeStyle:"short"}) + (ex.tentative ? " · 📌 tahmini tarih" : "");
+  // sadece tarih (gün adı ve saat yazılmaz; geri sayım yine sınav saatine göre)
+  examDateTxt.textContent = target.toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" }) + (ex.tentative ? " · 📌 tahmini tarih" : "");
   const ms = Math.max(0, target - new Date());
   const d = Math.floor(ms/864e5), h = Math.floor(ms/36e5)%24, m = Math.floor(ms/6e4)%60, s = Math.floor(ms/1e3)%60;
   cdD.textContent=d; cdH.textContent=h; cdM.textContent=m; cdS.textContent=s;
