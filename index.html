@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- güvenlik: sayfa sadece kendi dosyalarını, Telegram betiğini ve Buddy sunucusunu kullanabilir (veri başka adrese gönderilemez) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://kpss-buddy.kpssasistani.workers.dev; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self'">
+<meta name="referrer" content="no-referrer">
 <title>KPSS & YKS Asistanı · LGS, YKS, DGS, KPSS, AGS</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
@@ -2356,7 +2359,8 @@ function bReveal(random){
   }, () => { B.busy = false; });
 }
 function bContactHTML(c){
-  const u = esc(c.contact);
+  // kullanıcı adı sunucuda da sınırlı; burada da sadece izinli karakterler kalır (onclick içine güvenle girsin)
+  const u = esc(String(c.contact || "").replace(/[^A-Za-z0-9._]/g, ""));
   return c.ctype === "telegram"
     ? `<div class="bcontact">💬 Telegram: <b>@${u}</b><div class="grid2" style="margin-top:10px">
         <button onclick="openTg('https://t.me/${encodeURIComponent(c.contact)}')">Telegram'da yaz</button>
@@ -2805,10 +2809,10 @@ if (!inTG) {
 
 /* ---------- Reklamlar (ads.json dosyasından okunur) ---------- */
 function openAdLink(url){
-  if (!url) return;
+  if (!/^https:\/\//.test(url || "")) return;   // sadece https bağlantılar (javascript: vb. açılmaz)
   if (/^https:\/\/t\.me\//.test(url)) return openTg(url);
   try { if (inTG) return tg.openLink(url); } catch(e){}
-  window.open(url, "_blank");
+  window.open(url, "_blank", "noopener");
 }
 function activeAds(list, place){
   const now = new Date();

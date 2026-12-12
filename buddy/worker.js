@@ -59,6 +59,10 @@ export default {
   async scheduled(event, env, ctx) { ctx.waitUntil(launchNotify(env)); ctx.waitUntil(cleanupLogins(env).catch(e => console.error("cleanup", e))); },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    // şifresiz (http) istek kabul edilmez: oturum anahtarı ağda açık gitmesin
+    if (url.protocol === "http:" && !/^(127\.0\.0\.1|localhost)$/.test(url.hostname)) {
+      url.protocol = "https:"; return Response.redirect(url.toString(), 308);
+    }
     try {
       if (req.method === "OPTIONS") return cors(new Response(null, { status: 204 }), req, env);
       if (url.pathname === "/tg" && req.method === "POST") {
@@ -68,7 +72,7 @@ export default {
       }
       if (url.pathname === "/setup") return await setup(req, url, env);
       if (url.pathname.startsWith("/api/")) return cors(await api(req, env, url, ctx), req, env);
-      return new Response("KPSS & YKS Asistanı Buddy sunucusu çalışıyor.");
+      return new Response("KPSS & YKS Asistanı Buddy sunucusu çalışıyor.", { headers: SEC_HEADERS });
     } catch (e) {
       console.error(e);
       return cors(json({ error: "Sunucu hatası, lütfen tekrar dene." }, 500), req, env);
@@ -77,7 +81,10 @@ export default {
 };
 
 /* ---------------- yardımcılar ---------------- */
-const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+// API cevapları: tarayıcı içeriği tahmin etmesin, ara sunucular/tarayıcı önbelleğe almasın, başka sitede çerçeve içinde açılmasın
+const SEC_HEADERS = { "x-content-type-options": "nosniff", "cache-control": "no-store", "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "strict-transport-security": "max-age=31536000" };
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", ...SEC_HEADERS } });
 const err = (msg, status = 400, extra = {}) => json({ error: msg, ...extra }, status);
 function cors(res, req, env) {
   const origin = req.headers.get("origin") || "";
@@ -126,7 +133,7 @@ async function tg(env, method, body) {
     if (!j.ok) console.error("telegram", method, j.description);
     return j;
   } catch (e) {
-    console.error("telegram ağ hatası", method, String(e));
+    console.error("telegram ağ hatası", method, String(e).replaceAll(env.BOT_TOKEN || "\u0000", "***"));
     return { ok: false, description: "network" };
   }
 }
@@ -295,7 +302,8 @@ const LOGIN_TTL = 10 * 60 * 1000, SESSION_TTL = 180 * DAY, LOGIN_TRIES = 5, MAX_
 const ipPrefix = (req) => { const ip = req.headers.get("cf-connecting-ip") || "?"; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64" : ip; };
 const sha256 = async (s) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc(s))));
 const botLink = (env) => (env.APP_LINK || "https://t.me/sayacpuanbot/kpss").replace(/^(https:\/\/t\.me\/[^/?#]+).*$/, "$1");
-const code6 = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+const code6 = () => { const a = new Uint32Array(1), lim = 4294967296 - (4294967296 % 900000);
+  do crypto.getRandomValues(a); while (a[0] >= lim); return String(100000 + (a[0] % 900000)); };
 async function sessionUser(env, header) {
   const m = /^Bearer ([a-z0-9]{32})$/.exec(header || ""); if (!m) return null;
   const th = await sha256(m[1]), now = Date.now();
@@ -801,7 +809,7 @@ const TERMS = `<b>KPSS & YKS Asistanı — Buddy Kullanım Koşulları</b>
 8. Telegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları için /paysupport kullan.`;
 
 async function telegramUpdate(req, env) {
-  if (!env.WEBHOOK_SECRET || req.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+  if (!env.WEBHOOK_SECRET || !safeEq(req.headers.get("x-telegram-bot-api-secret-token") || "", env.WEBHOOK_SECRET)) return new Response("forbidden", { status: 403 });
   const up = await req.json().catch(() => ({}));
   const price = +env.STAR_PRICE || 250;
 
@@ -818,7 +826,7 @@ async function telegramUpdate(req, env) {
   if (msg?.successful_payment) {
     const p = msg.successful_payment, uid = msg.from.id;
     const m = /^b:(\d+):\d+$/.exec(p.invoice_payload || "");
-    if (!m || +m[1] !== uid || p.currency !== "XTR") { console.error("beklenmeyen ödeme", JSON.stringify(p)); return new Response("ok"); }
+    if (!m || +m[1] !== uid || p.currency !== "XTR") { console.error("beklenmeyen ödeme", p.currency, String(p.total_amount)); return new Response("ok"); }
     await ensureUser(env, uid, "");
     // tek işlemde: ödeme kaydı (aynı ödeme ikinci kez gelirse yok sayılır), paket büyüklüğü O ANKİ alım sayısına göre
     // (ilk alım 1, sonrakiler 2) ve hakların eklenmesi — iki ödeme aynı anda gelse de ikisi "ilk alım" sayılmaz

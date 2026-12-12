@@ -4,3 +4,21 @@ tests/
 buddy/node_modules/
 buddy/.wrangler/
 buddy/.dev.vars
+# gizli dosyalar asla yüklenmesin (yanlışlıkla bu klasöre kopyalansa bile)
+.env
+.env.*
+*.dev.vars
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+ANAHTAR-SIFRESI*
+*.aab
+*.apk
+*.sqlite
+*.db
+*.log
+.wrangler/
+node_modules/
