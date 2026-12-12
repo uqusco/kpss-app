@@ -1,9 +1,10 @@
 /* KPSS & YKS Asistanı — çevrimdışı açılış (sadece Telegram dışında kaydedilir: Play Store uygulaması / tarayıcı).
    Kural: önce ağ (her zaman en yeni sürüm), ağ yoksa son kaydedilen kopya. Sadece bu sitenin dosyaları;
    Telegram, Buddy sunucusu gibi başka adreslere dokunulmaz. Sürüm değişince CACHE adını artır. */
-const CACHE = "kpss-asistan-v2";
+const CACHE = "kpss-asistan-v3";
 const CORE = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
-  "./gizlilik.html", "./aydinlatma.html", "./hesap-silme.html", "./yasal.css"];
+  "./gizlilik.html", "./aydinlatma.html", "./hesap-silme.html", "./yasal.css",
+  "./fonts/jakarta-latin.woff2", "./fonts/jakarta-latin-ext.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).catch(() => {}).then(() => self.skipWaiting()));
