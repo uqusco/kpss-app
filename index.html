@@ -720,6 +720,23 @@ const QUOTES = [
 ];
 
 /* ===================================================================== */
+// Beklenmeyen hata: ekranda bir kez "Yenile" çubuğu; son 20 hata sadece bu cihazda saklanır (hiçbir yere gönderilmez)
+let errShown = false;
+function showErr(e){
+  try {
+    const m = String((e && (e.message || e.reason?.message || e.reason)) || e || "").slice(0, 200);
+    let log = []; try { log = JSON.parse(localStorage.getItem("errlog") || "[]"); } catch(x){}
+    log.push({ t: Date.now(), m }); try { localStorage.setItem("errlog", JSON.stringify(log.slice(-20))); } catch(x){}
+    if (errShown || !document.body) return; errShown = true;
+    const bar = document.createElement("div"); bar.id = "errBar"; bar.setAttribute("role", "alert");
+    bar.style.cssText = "position:fixed;left:12px;right:12px;top:calc(8px + env(safe-area-inset-top));z-index:9999;background:var(--bg);color:var(--text);border:1px solid var(--danger);border-radius:12px;padding:10px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.2)";
+    bar.innerHTML = '<span style="flex:1;font-size:14px">Bir sorun oldu. Verilerin güvende; sayfayı yenilemek düzeltebilir.</span><button class="small" onclick="location.reload()">Yenile</button><button class="small ghost" aria-label="Kapat" onclick="this.parentNode.remove()">✕</button>';
+    document.body.appendChild(bar);
+  } catch(x){}
+}
+window.addEventListener("error", (ev) => { if (ev.error || ev.message) showErr(ev.error || ev.message); });
+window.addEventListener("unhandledrejection", (ev) => showErr(ev.reason));
+
 const tg = window.Telegram?.WebApp;
 const inTG = !!(tg && tg.initData);                          // gerçekten Telegram içinde mi açıldı
 const can = (v) => { try { return inTG && tg.isVersionAtLeast(v); } catch(e){ return false; } };
@@ -1075,8 +1092,11 @@ const store = {
   async writeSh(k, s){
     const str = JSON.stringify(s), name = "v2_" + k;
     if (str.length < this.CHUNK) return this.cloudSet(name, str);
-    const parts = this.split(str);
-    const ok = (await Promise.all(parts.map((p, i) => this.cloudSet(`${name}_c${i}`, p)))).every(Boolean);
+    const parts = this.split(str), lw = (this.lastW ||= {});
+    const ok = (await Promise.all(parts.map(async (p, i) => {
+      const ck = `${name}_c${i}`; if (lw[ck] === p) return true;
+      const r = await this.cloudSet(ck, p); if (r) lw[ck] = p; return r;
+    }))).every(Boolean);
     return ok && this.cloudSet(name, "__chunks:" + parts.length);   // işaret ancak tüm parçalar yazılınca
   },
   cloudSh(k, raw){
@@ -1177,6 +1197,7 @@ function tick(){
   const nowDay = dayKey();
   if (lastDay && lastDay !== nowDay) { selDay = null; weekOff = 0; renderPomoStats(); renderBuddy(); }   // yeni gün: bugüne dön
   lastDay = nowDay;
+  if (document.hidden) return;
   const ex = currentExam(), target = new Date(ex.date);
   examName.textContent = ex.name;
   examDateTxt.textContent = ex.noTime ? target.toLocaleDateString("tr-TR", { dateStyle: "full" }) + " · saati henüz açıklanmadı (sınav gününe kalan süre)"
@@ -1521,13 +1542,16 @@ function renderAttempts(){
         <td style="text-align:right" class="muted">${p === undefined ? "" : fmt(p, 2)}</td>
         <td style="text-align:right;color:${col};font-weight:600">${d === null ? "" : (d > 0.004 ? "▲ +" : d < -0.004 ? "▼ " : "") + fmt(d, 2)}</td></tr>`;
     }).join("") + `</table>`;
+  const shown = list.slice(-attShow).reverse(), more = list.length - shown.length;
   attemptList.innerHTML = `<table class="atttable"><tr><th>Deneme</th><th>Tür</th><th>Net</th><th>${netOnly ? "" : "Puan"}</th><th></th></tr>` +
-    list.slice().reverse().map(a=>`<tr class="${a.s ? "hassub" : ""}">
+    shown.map(a=>`<tr class="${a.s ? "hassub" : ""}">
       <td class="attname">${esc(a.n)}<div class="muted" style="font-size:11px">${new Date(a.t).toLocaleDateString("tr-TR")}</div></td>
       <td>${esc(tname(a.p))}</td><td>${netOnly ? `<b>${fmt(a.net, 2)}</b>` : fmt(a.net, 2)}</td><td>${netOnly ? "" : `<b>${fmt(a.sc, 2)}</b>`}</td>
       <td><button class="small ghost" onclick="delAttempt(${+a.t})" aria-label="Denemeyi sil">🗑</button></td></tr>
-      ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>`;
+      ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>` +
+    (more > 0 ? `<button class="ghost" style="width:100%;margin-top:8px" onclick="attShow += 50; renderAttempts()">Daha fazla göster (${more} deneme daha)</button>` : "");
 }
+let attShow = 50;   // listede gösterilen deneme sayısı (çok deneme varken sayfa ağırlaşmasın)
 /* İki denemenin netlerini karşılaştırma satırları. Aynı dersler doğrudan; farklı giriş şekliyle (ders ders / GY-GK toplam)
    kaydedilmişlerse GY ve GK toplamları üzerinden karşılaştırılır. */
 function compareS(ls, ps){
@@ -1891,7 +1915,7 @@ function initAll(){
   diploma.value = store.get("diploma", ""); obpHalf.checked = store.get("obpHalf", false); dgsNot.value = store.get("dgsNot", "");
   renderPomoStats(); pomoDraw(); renderMode();
 }
-initAll();
+try { initAll(); } catch(e){ showErr(e); }
 
 /* =====================================================================
    💎 BUDDY — çalışma arkadaşı kartları (sunucu: buddy/worker.js)
@@ -2528,7 +2552,7 @@ async function runSync(){
 }
 runSync();
 buddyPing();   // davet sayımı için (Telegram içinde ve sunucu ayarlıysa)
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") runSync(); else store.flush(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { tick(); runSync(); } else store.flush(); });
 window.addEventListener("pagehide", () => store.flush());
 try { if (inTG) { tg.onEvent("activated", runSync); tg.onEvent("deactivated", () => store.flush()); } } catch(e){}
 </script>

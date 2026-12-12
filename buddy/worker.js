@@ -96,6 +96,7 @@ async function hmac(keyBytes, msg) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc(msg)));
 }
 const hex = (b) => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+function b64bytes(b64) { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 function safeEq(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 const trDay = (t = Date.now()) => new Date(t + 3 * 36e5).toISOString().slice(0, 10);   // Türkiye günü (UTC+3)
 const rid = (n = 12) => { const a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(x => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join(""); };
@@ -183,7 +184,7 @@ export function validContact(ctype, raw) {
 // JPEG boyutunu oku (bulanık önizleme gerçekten küçük mü? içine okunur yazı gizlenmesin)
 export function jpegSize(dataUrl, maxB64 = 230000) {
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || ""); if (!m || m[1].length > maxB64) return null;   // çok büyükse çözmeden reddet
-  let b; try { b = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)); } catch (e) { return null; }
+  let b; try { const s = atob(m[1]); b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); } catch (e) { return null; }   // düz döngü: hızlı (10 ms CPU sınırı)
   const n = b.length;
   if (n < 4 || b[0] !== 0xFF || b[1] !== 0xD8) return null;
   let i = 2, sof = null;
@@ -604,7 +605,7 @@ async function adminCmd(env, c, rest, arg, to) {
 
 async function sendPhotoData(env, chat_id, dataUrl, caption) {
   try {
-    const b64 = dataUrl.split(",")[1], bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const bytes = b64bytes(dataUrl.split(",")[1]);
     const fd = new FormData();
     fd.append("chat_id", String(chat_id)); fd.append("caption", caption);
     fd.append("photo", new Blob([bytes], { type: "image/jpeg" }), "kart.jpg");
