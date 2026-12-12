@@ -3,7 +3,7 @@
    - Mini App'ten gelen istekleri Telegram imzasıyla (initData) doğrular → kimse başkası adına işlem yapamaz
    - Kartları saklar; kullanıcı adı ve net fotoğrafı SADECE kartı açan (hak harcayan) kişiye gönderir
    - Telegram Yıldızı ile ödeme alır (hak sadece Telegram "ödeme tamamlandı" bildirimi gelince eklenir)
-   - Davetleri sayar (davet edilen 7 gün içinde 2 gün açıp toplam 30 dk çalışırsa geçerli; her 5 geçerli davete 1 hak)
+   - Davetleri sayar (davet edilen 7 gün içinde 2 gün açıp Pomodoro ile toplam 30 dk çalışırsa geçerli; her 5 geçerli davete 1 hak)
    - Bildirimleri yöneticiye (ADMIN_ID) iletir; yönetici kartı kaldırabilir / kullanıcıyı engelleyebilir
    Ortam değişkenleri (wrangler.toml / secret): BOT_TOKEN (gizli), WEBHOOK_SECRET (gizli), ADMIN_ID, STAR_PRICE,
    ALLOWED_ORIGINS, APP_LINK, TG_API (test için),
@@ -850,7 +850,7 @@ async function deleteAccount(env, uid) {
   ]);
 }
 
-// davet edilen kişi şartı sağladı mı? (7 gün içinde en az 2 farklı gün ve toplam 30 dk)
+// davet edilen kişi şartı sağladı mı? (7 gün içinde en az 2 farklı gün ve Pomodoro ile toplam 30 dk; uygulama sadece Pomodoro dakikalarını gönderir)
 async function checkReferral(env, user) {
   if (!user.ref_by || user.ref_ok || Date.now() - user.first_seen > REF_WINDOW) return;
   const a = await env.DB.prepare("SELECT COUNT(*) days, COALESCE(SUM(minutes), 0) mins FROM activity WHERE user_id = ? AND day >= ?")
@@ -937,7 +937,7 @@ const TERMS = `<b>KPSS & YKS Asistanı — Buddy Kullanım Koşulları</b>
 4. Hak iadesi yapılmaz. Hatalı/çift çekim gibi ödeme sorunlarında /paysupport yazarak bize ulaşabilirsin.
 5. Kartında telefon numarası, adres veya uygunsuz içerik paylaşmak yasaktır. Bildirilen kartlar incelenir; kurallara uymayan kart kaldırılır ve kullanıcı engellenebilir.
 6. Tanımadığın kişilerle kişisel bilgilerini, konumunu ve fotoğraflarını paylaşırken dikkatli ol. Buddy üzerinden kurulan iletişimin sorumluluğu kullanıcılara aittir.
-7. 5 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) durumunda 1 hak kazanırsın.
+7. 5 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve Pomodoro ile toplam 30 dk çalışma) durumunda 1 hak kazanırsın.
 8. Telegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları için /paysupport kullan.`;
 
 async function telegramUpdate(req, env) {

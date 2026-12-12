@@ -1417,6 +1417,7 @@ function pomoDraw(){
 }
 function pomoToggle(){ pomo.running ? pomoStop() : pomoStart(); haptic("medium"); }
 function pomoStart(){
+  buddyPing();   // günün ilk bildirimi: sunucu oturumun gerçekten geçen süresini buradan ölçer
   pomo.running = true; pomo.end = Date.now() + pomo.left*1000; pomoBtn.textContent = "⏸ Duraklat";
   pomo.mode = mode;   // dakikalar oturumu başlattığın sınava yazılır (arada sınav değiştirilse de)
   try { if (can("6.2")) tg.enableClosingConfirmation(); } catch(e){}
@@ -2827,15 +2828,15 @@ const BUDDY_TERMS = [
   "Hak iadesi yapılmaz. Hatalı/çift çekim gibi ödeme sorunlarında bota /paysupport yazarak ulaşabilirsin.",
   "Kartında telefon numarası, adres veya uygunsuz içerik paylaşmak yasaktır. Bildirilen kartlar incelenir; kurallara uymayan kart kaldırılır ve kullanıcı engellenebilir.",
   "Tanımadığın kişilerle kişisel bilgilerini, konumunu ve fotoğraflarını paylaşırken dikkatli ol. Buddy üzerinden kurulan iletişimin sorumluluğu kullanıcılara aittir.",
-  "5 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) durumunda 1 hak kazanırsın.",
+  "5 arkadaşını davet edip bu arkadaşların uygulamayı kullanmaya başlaması (7 gün içinde en az 2 gün ve Pomodoro ile toplam 30 dk çalışma) durumunda 1 hak kazanırsın.",
   "Telegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları için bota /paysupport yaz.",
 ];
 function bShop(){
   const me = B.me, inv = me.invite, toNext = inv.perCredit - (inv.valid % inv.perCredit);
   const inviteCard = `<div class="card"><h2>🎁 Arkadaşını davet et${me.free ? "" : ", hak kazan"}</h2>
       <p class="muted" style="margin:0 0 10px">${me.free
-        ? `Linkinle gelen ${inv.perCredit} arkadaşın uygulamayı kullanmaya başlarsa <b>1 ${me.freeDaily > 0 ? "fazladan " : ""}kart açma hakkı</b> kazanırsın. Arkadaşın 7 gün içinde 2 gün girip toplam 30 dk çalışırsa geçerli sayılır.`
-        : `${inv.perCredit} arkadaşın linkinle gelip uygulamayı kullanmaya başlarsa (7 gün içinde en az 2 gün ve toplam 30 dk çalışma) <b>1 hak</b> kazanırsın.`}</p>
+        ? `Linkinle gelen ${inv.perCredit} arkadaşın uygulamayı kullanmaya başlarsa <b>1 ${me.freeDaily > 0 ? "fazladan " : ""}kart açma hakkı</b> kazanırsın. Arkadaşın 7 gün içinde 2 gün girip Pomodoro ile toplam 30 dk çalışırsa geçerli sayılır.`
+        : `${inv.perCredit} arkadaşın linkinle gelip uygulamayı kullanmaya başlarsa (7 gün içinde en az 2 gün ve Pomodoro ile toplam 30 dk çalışma) <b>1 hak</b> kazanırsın.`}</p>
       <div class="row" style="justify-content:space-between"><b>Geçerli davet: ${inv.valid}</b><span class="muted">${inv.pending} kişi henüz başlamadı</span></div>
       <div class="bar" style="margin:8px 0"><i style="width:${((inv.valid % inv.perCredit) / inv.perCredit) * 100}%"></i></div>
       ${`<p class="muted" style="margin:0 0 10px">Sonraki hakka ${toNext} geçerli davet kaldı${inv.rewarded ? ` · Davetten kazandığın: ${inv.rewarded} hak` : ""}</p>`}
@@ -2907,7 +2908,8 @@ function buddyPing(){
   if (!bReady()) return;
   clearTimeout(pingTimer);
   pingTimer = setTimeout(async () => {
-    const d = dayKey(), min = Object.keys(MODES).reduce((a, m) => a + (store.get(m === "kpss" ? "log" : "log_" + m, {})[d] || 0), 0);
+    // davet şartı sadece Pomodoro ile çalışılan süreyle dolar (Koç'taki elle eklenen dakikalar sayılmaz)
+    const d = dayKey(), min = pomoStats().min;
     if (d + "|" + min === lastPing) return;   // gün de karşılaştırılır: gece yarısından sonra aynı toplam yine bildirilir
     try { await bapi("ping", { minutes: min }); lastPing = d + "|" + min; } catch(e){}
   }, 3000);
