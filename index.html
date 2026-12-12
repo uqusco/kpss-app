@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <!-- güvenlik: sayfa sadece kendi dosyalarını, Telegram betiğini ve Buddy sunucusunu kullanabilir (veri başka adrese gönderilemez) -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://kpss-buddy.kpssasistani.workers.dev; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self'">
 <meta name="referrer" content="no-referrer">
@@ -54,6 +54,9 @@ if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) {
 :root.lite{ --bg:#ffffff; --bg2:#F4F5FB; --text:#0F172A; --hint:#5A6478; --accent:#4F46E5; --accent-text:#ffffff; --link:#4338CA;
   --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 18px rgba(15,23,42,.04); --navshadow: 0 6px 24px rgba(15,23,42,.12); color-scheme: light; }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* uygulama gibi: iki parmakla yakınlaştırma ve çift dokunuşla büyütme yok (iOS viewport ayarını yok saydığı için burada da kapatılır).
+   Yazıyı büyütmek isteyen telefonun yazı boyutu ayarını kullanır. */
+html,body{touch-action:pan-x pan-y}
 html,body{margin:0;background:var(--bg2);color:var(--text);font:15px/1.45 "Jakarta",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{padding-bottom:calc(100px + env(safe-area-inset-bottom));overflow-x:hidden}
 header{position:relative;padding:18px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left))}
@@ -902,6 +905,8 @@ function applyTheme(){
     root.style.setProperty(name, toHex(col));
   }
 }
+// eski iOS: iki parmak hareketi (gesture) yakınlaştırmasın
+try { ["gesturestart", "gesturechange"].forEach(t => document.addEventListener(t, (e) => e.preventDefault(), { passive: false })); } catch(e){}
 if (tg) {
   try { tg.ready(); tg.expand(); } catch(e){}
   if (inTG) {
