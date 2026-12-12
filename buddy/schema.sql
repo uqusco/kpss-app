@@ -52,3 +52,12 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);   -- admin_cha
 CREATE INDEX IF NOT EXISTS users_ref ON users (ref_by, ref_ok, first_seen);   -- davet sayımı
 CREATE INDEX IF NOT EXISTS blocks_b ON blocks (b, a);                       -- "beni engelleyenler"
 CREATE INDEX IF NOT EXISTS reports_owner ON reports (owner);                -- yöneticiye bildirim sayısı
+-- Telegram dışı (Play Store uygulaması) giriş: uygulama bir kerelik kod alır, kişi botta onaylar, uygulama oturum anahtarı alır
+CREATE TABLE IF NOT EXISTS logins (nonce TEXT PRIMARY KEY, code TEXT NOT NULL, created INTEGER NOT NULL, user_id INTEGER, confirmed_at INTEGER, tries INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS logins_created ON logins (created);
+CREATE TABLE IF NOT EXISTS sessions (th TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created INTEGER NOT NULL, last_seen INTEGER NOT NULL);   -- th: anahtarın SHA-256'sı (anahtarın kendisi saklanmaz)
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+-- Telegram dışı (Play Store uygulaması) kullanıcı verileri: Telegram CloudStorage'ın karşılığı (aynı sınırlar: 1024 anahtar, değer ≤ 4096)
+CREATE TABLE IF NOT EXISTS kv (user_id INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, k));
+-- silinen hesaplardan davetle gelmiş olanların özeti (gizli anahtarla; Telegram kimliği açık saklanmaz): tekrar davet sayılmasın
+CREATE TABLE IF NOT EXISTS gone (h TEXT PRIMARY KEY, at INTEGER NOT NULL);

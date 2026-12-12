@@ -37,3 +37,10 @@ name = "RL_IP"
 type = "ratelimit"
 namespace_id = "1002"
 simple = { limit = 300, period = 60 }
+
+# Telegram dışı giriş başlatma: IP başı dakikada 10 (kimliksiz uç, veritabanı kotası korunur)
+[[unsafe.bindings]]
+name = "RL_LOGIN"
+type = "ratelimit"
+namespace_id = "1003"
+simple = { limit = 10, period = 60 }

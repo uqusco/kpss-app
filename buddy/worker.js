@@ -56,7 +56,7 @@ async function launchNotify(env) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(launchNotify(env)); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(launchNotify(env)); ctx.waitUntil(cleanupLogins(env).catch(e => console.error("cleanup", e))); },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     try {
@@ -85,7 +85,7 @@ function cors(res, req, env) {
   const h = new Headers(res.headers);
   if (allowed.includes(origin) || (allowed.includes("*") && origin)) h.set("access-control-allow-origin", origin);   // "*" sadece yerel testte
   // yerel testte ("*") tarayıcıdan sahte ödeme bildirimi gönderilebilsin; gerçek sunucuda bu başlığa izin yok
-  h.set("access-control-allow-headers", "content-type, x-init-data" + (allowed.includes("*") ? ", x-telegram-bot-api-secret-token" : ""));
+  h.set("access-control-allow-headers", "content-type, x-init-data, authorization" + (allowed.includes("*") ? ", x-telegram-bot-api-secret-token" : ""));
   h.set("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
   h.set("vary", "origin");
   return new Response(res.body, { status: res.status, headers: h });
@@ -152,9 +152,13 @@ async function ensureUser(env, id, startParam) {
   let refBy = null;
   const m = /^r_([a-z0-9]{6,16})$/.exec(startParam || "");
   if (m) { const ref = await env.DB.prepare("SELECT id FROM users WHERE ref_code = ?").bind(m[1]).first(); if (ref && ref.id !== id) refBy = ref.id; }
+  // daha önce davetle gelip hesabını silmiş kişi tekrar davet sayılmaz (sil-gel ile davet hakkı toplanamasın)
+  if (refBy && await env.DB.prepare("SELECT 1 FROM gone WHERE h = ?").bind(await goneHash(env, id)).first()) refBy = null;
   await env.DB.prepare("INSERT OR IGNORE INTO users (id, first_seen, ref_by, ref_code) VALUES (?, ?, ?, ?)").bind(id, Date.now(), refBy, rid(8)).run();
   return getUser(env, id);
 }
+// silinen hesabın davet işareti: Telegram kimliği açıkça değil, gizli anahtarla özetlenmiş haliyle saklanır
+const goneHash = (env, id) => sha256((env.WEBHOOK_SECRET || "") + ":gone:" + id);
 const packCredits = (u) => (u.purchases > 0 ? 2 : 1);   // ilk alım 1 hak, sonrakiler 2 hak (aynı fiyat)
 // Ücretsiz dönem: FREE_MODE="1" iken ödeme kapalıdır; kişi başı günde FREE_DAILY kart ücretsiz açılabilir.
 // FREE_DAILY="0": günlük ücretsiz hak yok, kart sadece davetle kazanılan hakla açılır (5 geçerli davet = 1 hak)
@@ -279,24 +283,126 @@ async function allowed(binding, key) {
 }
 const SLOW = "Çok hızlı işlem yapıyorsun. Birkaç saniye bekleyip tekrar dene.";
 
+/* ---------------- Telegram dışı giriş (Play Store uygulaması / tarayıcı) ----------------
+   1) Uygulama /api/login/start ile bir kerelik gizli kimlik (nonce) alır ve botu t.me/<bot>?start=login_<nonce> ile açar.
+   2) Kişi botta uyarıyı okuyup "Girişi onayla"ya basar (Telegram, basanın kim olduğunu kesin bildirir); bot ANCAK O ZAMAN
+      6 haneli kodu gösterir.  3) Kişi kodu uygulamaya yazar → /api/login/verify oturum anahtarını bir kez verir.
+   Kod uygulamaya hiç gönderilmez: linki başkasına gönderip "onayla" diyen biri kodu bilmeden hesaba giremez.
+   Yanlış kodda en fazla 5 deneme. Sunucuda anahtarın sadece SHA-256'sı saklanır; kişi başı en fazla 5 cihaz;
+   yeni girişte bot haber verir, /cikis bütün cihazlardan çıkarır. */
+const LOGIN_TTL = 10 * 60 * 1000, SESSION_TTL = 180 * DAY, LOGIN_TRIES = 5, MAX_SESSIONS = 5;
+// IP anahtarı: IPv6'da /64 öneki (bir ev/telefon sınırsız adres alabilir; sınır adres değiştirerek aşılmasın)
+const ipPrefix = (req) => { const ip = req.headers.get("cf-connecting-ip") || "?"; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64" : ip; };
+const sha256 = async (s) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc(s))));
+const botLink = (env) => (env.APP_LINK || "https://t.me/sayacpuanbot/kpss").replace(/^(https:\/\/t\.me\/[^/?#]+).*$/, "$1");
+const code6 = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+async function sessionUser(env, header) {
+  const m = /^Bearer ([a-z0-9]{32})$/.exec(header || ""); if (!m) return null;
+  const th = await sha256(m[1]), now = Date.now();
+  const r = await env.DB.prepare("SELECT user_id, last_seen FROM sessions WHERE th = ?1 AND last_seen > ?2").bind(th, now - SESSION_TTL).first();
+  if (!r) return null;
+  if (now - r.last_seen > DAY) await env.DB.prepare("UPDATE sessions SET last_seen = ?1 WHERE th = ?2").bind(now, th).run();   // kullanıldıkça süre uzar
+  return { user: { id: r.user_id }, startParam: "", via: "session", th };
+}
+// süresi geçen giriş denemeleri ve oturumlar (zamanlanmış görevde; istek yolunda tarama yapılmaz)
+async function cleanupLogins(env) {
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM logins WHERE created < ?").bind(now - LOGIN_TTL),
+    env.DB.prepare("DELETE FROM sessions WHERE last_seen < ?").bind(now - SESSION_TTL),
+    env.DB.prepare("DELETE FROM skips WHERE at < ?").bind(now - SKIP_DAYS * DAY),
+  ]);
+}
+async function loginApi(req, env, path) {
+  const now = Date.now();
+  if (req.method !== "POST") return err("Bulunamadı.", 404);
+  const body = await req.json().catch(() => ({}));
+  // giriş uçları IP (IPv6'da /64) başı dakikada 10 istekle sınırlı: veritabanı kotası korunur, kod tahmin edilemez.
+  // yerel uygulama testi (ALLOWED_ORIGINS="*") tek tarayıcıdan çok giriş yapar: sınır orada atlanır (sunucu testleri sınırı ayrıca dener)
+  const localTest = (env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).includes("*");
+  if (!localTest && !(await allowed(env.RL_LOGIN, path + ":" + ipPrefix(req)))) return err(SLOW, 429, { slow: true });
+  if (path === "login/start") {
+    const nonce = rid(24);
+    await env.DB.prepare("INSERT INTO logins (nonce, code, created) VALUES (?, ?, ?)").bind(nonce, code6(), now).run();
+    return json({ nonce, link: `${botLink(env)}?start=login_${nonce}`, expiresIn: LOGIN_TTL });
+  }
+  if (path === "login/verify") {
+    const nonce = String(body.nonce || ""), code = String(body.code || "").replace(/\D/g, "");
+    if (!/^[a-z0-9]{24}$/.test(nonce)) return err("Giriş bilgisi hatalı. Tekrar dene.", 400);
+    if (!/^\d{6}$/.test(code)) return err("Botun verdiği 6 haneli kodu yaz.", 400, { wrongCode: true });
+    // deneme hakkı tek işlemde alınır (aynı anda gönderilen çok sayıda istekle 5 sınırı aşılamaz); onaylanmamışsa sayılmaz
+    const t = await env.DB.prepare(`UPDATE logins SET tries = tries + 1 WHERE nonce = ?1 AND user_id IS NOT NULL AND tries < ?2 AND created > ?3
+      RETURNING code, tries`).bind(nonce, LOGIN_TRIES, now - LOGIN_TTL).first();
+    if (!t) {
+      const row = await env.DB.prepare("SELECT user_id FROM logins WHERE nonce = ?1 AND created > ?2 AND tries < ?3").bind(nonce, now - LOGIN_TTL, LOGIN_TRIES).first();
+      if (row && row.user_id == null) return err("Önce Telegram'da botta 'Girişi onayla'ya bas. Bot sana kodu verecek.", 409, { notConfirmed: true });
+      return err("Giriş süresi doldu. Tekrar 'Telegram ile giriş yap'a bas.", 410, { expired: true });
+    }
+    if (safeEq(t.code, code)) {
+      // doğru kod: giriş tek işlemde silinir → aynı girişle ikinci anahtar alınamaz
+      const done = await env.DB.prepare("DELETE FROM logins WHERE nonce = ?1 RETURNING user_id").bind(nonce).first();
+      if (!done) return err("Giriş süresi doldu. Tekrar 'Telegram ile giriş yap'a bas.", 410, { expired: true });
+      const uid = done.user_id, token = rid(32);
+      await env.DB.batch([
+        // en fazla MAX_SESSIONS cihaz: en eskiler düşer
+        env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?1 AND th NOT IN (SELECT th FROM sessions WHERE user_id = ?1 ORDER BY last_seen DESC LIMIT ?2)`).bind(uid, MAX_SESSIONS - 1),
+        env.DB.prepare("INSERT INTO sessions (th, user_id, created, last_seen) VALUES (?, ?, ?, ?)").bind(await sha256(token), uid, now, now),
+      ]);
+      await send(env, uid, "📱 <b>Yeni bir cihazda Buddy'ye giriş yapıldı.</b>\nBu sen değilsen hemen /cikis yaz: bütün cihazlardaki girişler kapanır.");
+      // acct: hesabın değişmez işareti (kimlik değil). Telefon başka hesabın verisini tutuyorsa uygulama onu siler.
+      // hasData: hesapta kayıtlı veri var mı (yoksa ve telefon bu hesabın eski verisini tutuyorsa hesap silinmiştir → telefon da silinir)
+      const acct = (await sha256((env.WEBHOOK_SECRET || "") + ":acct:" + uid)).slice(0, 24);
+      const hasData = !!(await env.DB.prepare("SELECT 1 FROM kv WHERE user_id = ? LIMIT 1").bind(uid).first());
+      return json({ token, acct, hasData });
+    }
+    const left = LOGIN_TRIES - t.tries;
+    if (left <= 0) {
+      await env.DB.prepare("DELETE FROM logins WHERE nonce = ?").bind(nonce).run();
+      return err("Çok fazla yanlış kod. Tekrar 'Telegram ile giriş yap'a bas.", 410, { expired: true });
+    }
+    return err(`Kod yanlış. ${left} deneme hakkın kaldı.`, 400, { wrongCode: true, left });
+  }
+  return err("Bulunamadı.", 404);
+}
+
 async function api(req, env, url, ctx) {
   // arka plan işi: cevabı bekletmez (ör. kart sahibine Telegram bildirimi); test ortamında ctx yoksa beklenir
   const later = (p) => ctx?.waitUntil ? ctx.waitUntil(p) : p;
-  const auth = await verifyInitData(req.headers.get("x-init-data"), env.BOT_TOKEN);
+  const ipKey = "ip:" + (req.headers.get("cf-connecting-ip") || "?");
+  // giriş adımları kimliksizdir (henüz oturum yok): her zaman IP sınırına tabi
+  if (url.pathname.startsWith("/api/login/"))
+    return (await allowed(env.RL_IP, ipKey)) ? loginApi(req, env, url.pathname.slice(5)) : err(SLOW, 429, { slow: true });
+  const auth = await verifyInitData(req.headers.get("x-init-data"), env.BOT_TOKEN)
+    || (req.headers.get("x-init-data") ? null : await sessionUser(env, req.headers.get("authorization")));
   // IP sınırı sadece doğrulanamayan isteklere (mobil operatörlerde binlerce kişi aynı IP'yi paylaşır)
-  if (!auth && !(await allowed(env.RL_IP, "ip:" + (req.headers.get("cf-connecting-ip") || "?")))) return err(SLOW, 429, { slow: true });
-  if (!auth) return err("Oturum doğrulanamadı. Uygulamayı Telegram içinden yeniden aç.", 401);
+  if (!auth && !(await allowed(env.RL_IP, ipKey))) return err(SLOW, 429, { slow: true });
+  if (!auth) return req.headers.get("x-init-data") ? err("Oturum doğrulanamadı. Uygulamayı Telegram içinden yeniden aç.", 401)
+    : err("Oturumun sona erdi. Tekrar giriş yap.", 401, { relogin: true });
   const uid = auth.user.id;
-  if (!(await allowed(env.RL_USER, "u:" + uid))) return err(SLOW, 429, { slow: true });
-  const user = await ensureUser(env, uid, auth.startParam);
   const path = url.pathname.slice(5), method = req.method;
+  // uygulama verisi eşitlemesi (kv/*) ayrı sayılır: çok değişiklik yapan biri Buddy'de "yavaşla" uyarısı almasın
+  if (!(await allowed(env.RL_USER, (path.startsWith("kv/") ? "k:" : "u:") + uid))) return err(SLOW, 429, { slow: true });
+  // çalışma süresi (ping) sadece Buddy kullanan ya da davet linkiyle gelen kişiden alınır: yeni kayıt açmaz
+  if (path === "ping" && !/^r_/.test(auth.startParam || "") && !(await getUser(env, uid))) return json({ ok: true, skipped: true });
+  const user = await ensureUser(env, uid, auth.startParam);
   // engellenen kişi Buddy'yi kullanamaz ama kendi kartlarını (kişisel verisini) silebilir
+  const body = method === "POST" ? await req.json().catch(() => ({})) : {};
   if (user.banned && path === "card/delete" && method === "POST") {
     await env.DB.prepare("DELETE FROM cards WHERE user_id = ?").bind(uid).run();
     return json({ ok: true });
   }
+  // kullanıcı verileri (Play Store uygulaması: sayaç, deneme, konu, plan…) — Buddy engeli bunları etkilemez
+  if (path.startsWith("kv/") && auth.via !== "session") return err("Bulunamadı.", 404);   // Telegram içinde Telegram bulutu kullanılır
+  if (path === "kv/get" && method === "POST") return kvGet(env, uid, body);
+  if (path === "kv/set" && method === "POST") return kvSet(env, uid, body);
+  // hesabı sil: Buddy ve uygulama verilerinin hepsi (engellenen kişi de silebilir)
+  if (path === "account/delete" && method === "POST") { await deleteAccount(env, uid); return json({ ok: true }); }
+  // çıkış: bu cihazın oturumu silinir (engellenen kişi de çıkış yapabilir)
+  if (path === "logout" && method === "POST") {
+    if (auth.th) await env.DB.prepare("DELETE FROM sessions WHERE th = ?").bind(auth.th).run();
+    return json({ ok: true });
+  }
   if (user.banned) return err("Buddy kullanımın engellendi.", 403, { banned: true });
-  const body = method === "POST" ? await req.json().catch(() => ({})) : {};
   const exam = (method === "GET" ? url.searchParams.get("exam") : body.exam);
   const now = Date.now();
   if (preLaunch(env, now) && (path === "cards" || path === "random" || path === "reveal"))
@@ -512,6 +618,8 @@ async function api(req, env, url, ctx) {
 
   if (path === "invoice" && method === "POST") {
     if (isFree(env)) return err("Buddy şu an ücretsiz, satın alma kapalı.", 403, { free: true });
+    // Telegram Yıldızı sadece Telegram içinde; Play Store uygulamasında satın alma (Google Play) ayrıca açılacak
+    if (auth.via === "session") return err("Bu uygulamada satın alma henüz açık değil. Arkadaşlarını davet ederek hak kazanabilirsin.", 403, { store: true });
     if (!user.terms_at) {
       if (body.terms !== true) return err("Satın almadan önce kullanım koşullarını kabul etmelisin.", 409, { needTerms: true });
       await env.DB.prepare("UPDATE users SET terms_at = ? WHERE id = ?").bind(now, uid).run();
@@ -542,6 +650,64 @@ async function api(req, env, url, ctx) {
   }
 
   return err("Bulunamadı.", 404);
+}
+
+/* ---------------- kullanıcı verileri (Play Store uygulaması) ----------------
+   Telegram içinde uygulama verileri Telegram CloudStorage'da durur (sunucuya hiç gelmez). Telegram dışında aynı veriler
+   kişinin hesabına bağlı olarak burada saklanır; sınırlar Telegram'ınkiyle aynıdır. */
+const KV_KEY = /^[A-Za-z0-9_-]{1,128}$/, KV_MAX_KEYS = 1024, KV_MAX_VAL = 4096, KV_BATCH = 100;
+async function kvGet(env, uid, body) {
+  const keys = Array.isArray(body.keys) ? body.keys : null;
+  if (!keys || keys.length > KV_BATCH || !keys.every(k => typeof k === "string" && KV_KEY.test(k))) return err("Geçersiz istek.", 400);
+  const items = {};
+  if (keys.length) {
+    const rows = await env.DB.prepare(`SELECT k, v FROM kv WHERE user_id = ?1 AND k IN (${keys.map((_, i) => "?" + (i + 2)).join(",")})`).bind(uid, ...keys).all();
+    for (const r of rows.results) items[r.k] = r.v;
+  }
+  return json({ items });
+}
+async function kvSet(env, uid, body) {
+  const it = body.items && typeof body.items === "object" && !Array.isArray(body.items) ? body.items : null;
+  const ent = it ? Object.entries(it) : [];
+  if (!it || ent.length > KV_BATCH || !ent.every(([k, v]) => KV_KEY.test(k) && typeof v === "string" && v.length <= KV_MAX_VAL)) return err("Geçersiz istek.", 400);
+  if (!ent.length) return json({ ok: true });
+  const put = ent.filter(([, v]) => v !== ""), del = ent.filter(([, v]) => v === "").map(([k]) => k);
+  if (put.length) {   // anahtar sayısı sınırı (yeni anahtarlar için)
+    const have = await env.DB.prepare(`SELECT COUNT(*) n, SUM(CASE WHEN k IN (${put.map((_, i) => "?" + (i + 2)).join(",")}) THEN 1 ELSE 0 END) old FROM kv WHERE user_id = ?1`)
+      .bind(uid, ...put.map(([k]) => k)).first();
+    if (have.n - (have.old || 0) + put.length > KV_MAX_KEYS) return err("Kayıt sınırı doldu.", 413);
+  }
+  const now = Date.now();
+  await env.DB.batch([
+    ...put.map(([k, v]) => env.DB.prepare("INSERT INTO kv (user_id, k, v, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(user_id, k) DO UPDATE SET v = ?3, at = ?4 WHERE kv.v IS NOT ?3").bind(uid, k, v, now)),
+    ...del.map(k => env.DB.prepare("DELETE FROM kv WHERE user_id = ? AND k = ?").bind(uid, k)),
+  ]);
+  return json({ ok: true });
+}
+// hesabı sil: kişinin bütün verileri. Kalanlar: ödeme kayıtları (yasal saklama), başkalarının hakkındaki bildirim kayıtları
+// (kişinin YAPTIĞI bildirimler silinir; HAKKINDAKİLER güvenlik için kalır) ve engellenmişse engel kaydı (yeniden gelip
+// engeli aşamasın: sadece kimlik + engel işareti kalır)
+async function deleteAccount(env, uid) {
+  const u = await getUser(env, uid);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM cards WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM reveals WHERE viewer = ?").bind(uid),
+    env.DB.prepare("DELETE FROM skips WHERE viewer = ?").bind(uid),
+    // sadece kişinin YAPTIĞI engeller silinir; başkalarının bu kişiye koyduğu engel (bildirim sonrası) onları korumaya devam eder
+    env.DB.prepare("DELETE FROM blocks WHERE a = ?").bind(uid),
+    env.DB.prepare("DELETE FROM reports WHERE reporter = ?").bind(uid),
+    env.DB.prepare("DELETE FROM activity WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM support WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM logins WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM kv WHERE user_id = ?").bind(uid),
+    // davet ettiği kişilerdeki "davet eden" bağı kopar (tekrar gelirse eski davetler ona sayılmaz)
+    env.DB.prepare("UPDATE users SET ref_by = NULL WHERE ref_by = ?").bind(uid),
+    ...(u?.ref_by ? [env.DB.prepare("INSERT OR IGNORE INTO gone (h, at) VALUES (?, ?)").bind(await goneHash(env, uid), Date.now())] : []),
+    u?.banned ? env.DB.prepare(`UPDATE users SET first_seen = 0, credits = 0, purchases = 0, ref_by = NULL, ref_ok = 0, ref_count = 0, ref_rewarded = 0, ref_code = NULL,
+        terms_at = NULL, loc = NULL, loc_at = NULL, gender = NULL, gpref = 'all', notified_at = NULL WHERE id = ?`).bind(uid)
+      : env.DB.prepare("DELETE FROM users WHERE id = ?").bind(uid),
+  ]);
 }
 
 // davet edilen kişi şartı sağladı mı? (7 gün içinde en az 2 farklı gün ve toplam 30 dk)
@@ -613,6 +779,15 @@ async function sendPhotoData(env, chat_id, dataUrl, caption) {
   } catch (e) { console.error("sendPhoto", e); }
 }
 
+// onaydan sonra kodu göster: onay mesajı koda dönüşür; düzenlenemezse yeni mesaj olarak gönderilir
+async function showLoginCode(env, cq, code) {
+  await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "✅ Onaylandı. Kodu uygulamaya yaz." });
+  const text = `✅ <b>Onaylandı.</b> Uygulamaya dön ve bu kodu yaz:\n\n<code>${escH(code)}</code>\n\n🔒 Bu kodu kimseyle paylaşma. Kodu isteyen biri hesabını ele geçirmeye çalışıyordur. Kod 10 dakika geçerli.`;
+  const r = await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, parse_mode: "HTML", text });
+  if (!r?.ok && !/not modified/i.test(r?.description || "")) await send(env, cq.message.chat.id, text);
+  return new Response("ok");
+}
+
 /* ---------------- Telegram güncellemeleri (webhook) ---------------- */
 const TERMS = `<b>KPSS & YKS Asistanı — Buddy Kullanım Koşulları</b>
 
@@ -664,6 +839,40 @@ async function telegramUpdate(req, env) {
 
   if (up.callback_query) {
     const cq = up.callback_query, data = cq.data || "";
+    const hs = /^(hsil|hsilx)(?::(\d+))?$/.exec(data);
+    if (hs) {   // /hesabisil onayı: sadece botla özel sohbette, basan kişinin kendi hesabı, 10 dakika içinde
+      let text = "Vazgeçildi. Hesabın silinmedi.";
+      if (cq.message?.chat?.type !== "private") text = "Geçersiz.";
+      else if (hs[1] === "hsil" && !(Date.now() - (+hs[2] || 0) < LOGIN_TTL)) text = "Bu onayın süresi doldu. Hesabını silmek için tekrar /hesabisil yaz.";
+      else if (hs[1] === "hsil") { await deleteAccount(env, cq.from.id); text = "✅ Hesabın ve sunucudaki bütün verilerin silindi."; }
+      await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
+      if (cq.message) await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text });
+      return new Response("ok");
+    }
+    const lg = /^(lg|lgx):([a-z0-9]{24})$/.exec(data);
+    if (lg) {
+      // sadece botla özel sohbette, basan kişinin kendisi için (Telegram basanı kesin bildirir)
+      let text = "Giriş iptal edildi.";
+      if (cq.message?.chat?.type !== "private") text = "Geçersiz.";
+      else if (lg[1] === "lgx") await env.DB.prepare("DELETE FROM logins WHERE nonce = ?1 AND user_id IS NULL").bind(lg[2]).run();
+      else {
+        const ok = await env.DB.prepare("UPDATE logins SET user_id = ?1, confirmed_at = ?2 WHERE nonce = ?3 AND user_id IS NULL AND created > ?4")
+          .bind(cq.from.id, Date.now(), lg[2], Date.now() - LOGIN_TTL).run();
+        if (ok.meta.changes) {
+          await ensureUser(env, cq.from.id, "");
+          const r = await env.DB.prepare("SELECT code FROM logins WHERE nonce = ?").bind(lg[2]).first();
+          return showLoginCode(env, cq, r?.code || "-");
+        }
+        // iki kez basıldıysa (ya da ilk mesaj düzenlenemediyse) aynı kişiye kod yeniden gösterilir
+        const again = await env.DB.prepare("SELECT code FROM logins WHERE nonce = ?1 AND user_id = ?2 AND created > ?3 AND tries < ?4")
+          .bind(lg[2], cq.from.id, Date.now() - LOGIN_TTL, LOGIN_TRIES).first();
+        if (again) return showLoginCode(env, cq, again.code);
+        text = "⌛ Bu girişin süresi dolmuş ya da kullanılmış. Uygulamadan tekrar dene.";
+      }
+      await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
+      if (cq.message) await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text });
+      return new Response("ok");
+    }
     const ad = await adminChat(env);
     // düğme yönetici sohbetindeki mesajdan gelmeli; özel sohbetse basan kişi de yöneticinin kendisi olmalı
     const qc = cq.message?.chat?.id;
@@ -676,7 +885,8 @@ async function telegramUpdate(req, env) {
     if (card && act === "hide") { await env.DB.prepare("UPDATE cards SET hidden = 1 WHERE cid = ?").bind(cid).run(); text = "Kart kaldırıldı."; }
     if (!card && act === "hide" && owner) text = "Kart zaten silinmiş. Gerekirse kullanıcıyı engelle.";
     if (owner && act === "ban") {
-      await env.DB.batch([env.DB.prepare("UPDATE users SET banned = 1 WHERE id = ?").bind(owner), env.DB.prepare("UPDATE cards SET hidden = 1 WHERE user_id = ?").bind(owner)]);
+      await env.DB.batch([env.DB.prepare("INSERT INTO users (id, first_seen, banned) VALUES (?, 0, 1) ON CONFLICT(id) DO UPDATE SET banned = 1").bind(owner), env.DB.prepare("UPDATE cards SET hidden = 1 WHERE user_id = ?").bind(owner),
+        env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(owner)]);
       text = "Kullanıcı engellendi, kartları kaldırıldı.";
     }
     await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
@@ -710,7 +920,13 @@ async function telegramUpdate(req, env) {
   if (msg?.text && msg.chat?.type === "private") {
     const [cmd, ...rest] = msg.text.trim().split(/\s+/), arg = rest.join(" "), uid = msg.from.id, isAdmin = String(uid) === await adminChat(env);
     const c = cmd.toLowerCase().replace(/@.*$/, "");
-    if (c === "/start") {
+    const lm = c === "/start" && /^login_([a-z0-9]{24})$/.exec(rest[0] || "");
+    if (lm) {
+      const row = await env.DB.prepare("SELECT 1 FROM logins WHERE nonce = ?1 AND user_id IS NULL AND created > ?2").bind(lm[1], Date.now() - LOGIN_TTL).first();
+      if (!row) await send(env, uid, "⌛ Bu giriş bağlantısının süresi dolmuş ya da kullanılmış. Uygulamada tekrar <b>Telegram ile giriş yap</b>'a bas.");
+      else await send(env, uid, `🔐 <b>Uygulamaya giriş</b>\n\nKPSS & YKS Asistanı uygulamasında <b>Telegram ile giriş yap</b>'a <b>sen</b> bastıysan onayla. Onaylayınca sana 6 haneli bir kod vereceğim, onu uygulamaya yaz.\n\n⚠️ Bu bağlantıyı sana başkası gönderdiyse <b>ONAYLAMA</b> ve kodu kimseyle paylaşma: kodu alan kişi Buddy hesabına girer.`,
+        { reply_markup: { inline_keyboard: [[{ text: "✅ Girişi onayla", callback_data: `lg:${lm[1]}` }], [{ text: "❌ Ben değilim", callback_data: `lgx:${lm[1]}` }]] } });
+    } else if (c === "/start") {
       await send(env, uid, "📚 <b>KPSS & YKS Asistanı</b>'na hoş geldin!\n\nPuan hesapla, denemelerini takip et, kişisel koçunla plan yap. 💎 Buddy ile çalışma arkadaşı bul.",
         { reply_markup: { inline_keyboard: [[{ text: "Uygulamayı Aç", web_app: { url: env.WEBAPP_URL } }]] } });
     } else if (c === "/terms" || c === "/kosullar") {
@@ -728,6 +944,12 @@ async function telegramUpdate(req, env) {
           await send(env, uid, "✅ Mesajın iletildi. En kısa sürede bu sohbetten cevap verilecek.");
         }
       }
+    } else if (c === "/hesabisil") {
+      await send(env, uid, "🗑 <b>Hesabı sil</b>\n\nBuddy kartların, hakların, davetlerin, açtığın kartlar ve Play Store uygulamasındaki verilerin (sayaç, denemeler, konular, plan) <b>kalıcı olarak silinir</b>. Geri alınamaz.\n\nTelegram içindeki uygulamada telefonuna ve Telegram bulutuna kaydedilen verileri de silmek için uygulamada ⚙️ Ayarlar → Hesabı sil'i kullan.",
+        { reply_markup: { inline_keyboard: [[{ text: "🗑 Evet, hesabımı sil", callback_data: "hsil:" + Date.now() }], [{ text: "Vazgeç", callback_data: "hsilx" }]] } });
+    } else if (c === "/cikis") {
+      const r = await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid).run();
+      await send(env, uid, r.meta.changes ? `🔒 Bütün cihazlardaki Buddy girişlerin kapatıldı (${r.meta.changes} cihaz). Telegram içindeki uygulama etkilenmez.` : "Telegram dışında açık bir Buddy girişin yok.");
     } else if (c === "/benimid") {
       await send(env, uid, `Telegram kimliğin: <code>${uid}</code>`);
     } else if (isAdmin) await adminCmd(env, c, rest, arg, uid);

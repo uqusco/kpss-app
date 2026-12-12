@@ -33,8 +33,28 @@ if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) {
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg2);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom));overflow-x:hidden}
-header{padding:16px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left))}
-header h1{margin:0;font-size:20px}
+header{position:relative;padding:16px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left))}
+header h1{margin:0;font-size:20px;padding-right:44px}
+#setBtn{position:absolute;top:10px;right:max(10px, env(safe-area-inset-right));width:40px;height:40px;border-radius:50%;padding:0;font-size:20px;background:var(--bg);color:var(--text);line-height:40px}
+#setBtn.on{background:var(--accent);color:var(--accent-text)}
+#setView{padding:4px 12px 24px}
+#setView .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid rgba(128,128,128,.18);cursor:pointer;color:var(--text);text-decoration:none}
+#setView .srow:last-child{border-bottom:0}
+#setView .srow span:last-child{color:var(--hint)}
+#setView .danger{background:transparent;color:var(--danger);border:1.5px solid var(--danger);width:100%}
+/* Telegram dışı: açılışta giriş ekranı (uygulamanın üstünü tamamen kapatır) */
+#gate{position:fixed;top:0;right:0;bottom:0;left:0;z-index:70;background:var(--bg2);overflow:auto;
+  padding:calc(24px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))}
+#gate .gbox{max-width:440px;margin:0 auto}
+#gate .glogo{width:88px;height:88px;border-radius:22px;display:block;margin:8px auto 12px}
+#gate h1{text-align:center;font-size:22px;margin:0 0 4px}
+#gate .gsub{text-align:center;color:var(--hint);margin:0 0 18px}
+body.gated{overflow:hidden}
+.bov[data-doc]{z-index:80}   /* giriş ekranının da üstünde açılsın */
+.docbox{padding:16px 16px 8px;font-size:14px;line-height:1.55}
+.docbox h1{font-size:19px;margin:0 0 4px}.docbox h2{font-size:16px;margin:16px 0 4px}.docbox ul,.docbox ol{padding-left:20px}
+.docbox .tarih{color:var(--hint);font-size:12px;margin:0 0 10px}.docbox .alt{display:none}
+.docbox code{background:var(--bg2);padding:1px 4px;border-radius:4px}
 header p{margin:2px 0 0;color:var(--hint);font-size:13px}
 main{padding:8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left))}
 .card{background:var(--bg);border-radius:var(--radius);padding:14px;margin:10px 0}
@@ -197,6 +217,7 @@ th{color:var(--hint);font-weight:500}
 </head>
 <body>
 <header>
+  <button id="setBtn" aria-label="Ayarlar" title="Ayarlar" onclick="toggleSettings()">⚙️</button>
   <h1 id="appTitle">📚 KPSS Asistanı</h1>
   <p id="hello">Puan hesapla, sınava kalan süreyi takip et, konularını bitir.</p>
   <div class="seg" id="modeSeg">
@@ -208,6 +229,17 @@ th{color:var(--hint);font-weight:500}
   </div>
 </header>
 
+<!-- ============ AYARLAR (ayrı sayfa) ============ -->
+<section id="setView" style="display:none"></section>
+<!-- ============ GİRİŞ (sadece Telegram dışında, giriş yapılmamışsa) ============ -->
+<div id="gate" style="display:none" role="dialog" aria-modal="true" aria-label="Giriş"><div class="gbox">
+  <img class="glogo" id="gateLogo" alt="">
+  <h1>KPSS &amp; YKS Asistanı</h1>
+  <p class="gsub">Sayaç, puan hesaplama, deneme ve konu takibi, kişisel koç ve 💎 Buddy</p>
+  <div class="card" id="gateBody"></div>
+  <p class="muted" style="text-align:center;font-size:12px;margin:12px 0 0">Verilerinin nasıl işlendiğini okumak için: <a href="#" onclick="openDoc('aydinlatma');return false" style="color:var(--link)">KVKK Aydınlatma Metni</a>
+    · <a href="#" onclick="openDoc('gizlilik');return false" style="color:var(--link)">Gizlilik Politikası</a></p>
+</div></div>
 <!-- ============ BUDDY (ayrı sayfa) ============ -->
 <section id="buddyView" style="display:none">
   <div class="card" id="bNotice" style="display:none"></div>
@@ -794,8 +826,6 @@ if (tg) {
     if (u?.first_name) document.getElementById("hello").textContent = `Merhaba ${u.first_name}! ${QUOTES[new Date().getDate()%QUOTES.length]}`;
   }
 }
-// Telegram dışında (Play Store uygulaması / tarayıcı): Buddy düğmesi gizlenir (Buddy sadece Telegram içinde çalışır)
-if (!inTG) { const bb = document.querySelector('#modeSeg button[data-view="buddy"]'); if (bb) bb.style.display = "none"; }
 const haptic = (t="light") => { try { if (can("6.1")) tg.HapticFeedback.impactOccurred(t); } catch(e){} };
 const hapticOk = () => { try { if (can("6.1")) tg.HapticFeedback.notificationOccurred("success"); } catch(e){} };
 // Telegram'ın kendi pencereleri (eski sürümde ya da tarayıcıda normal pencereye düşer).
@@ -877,7 +907,8 @@ const SYNC_KEYS = Object.keys(SYNC);
 // telefona yazılamazsa (depolama dolu/kapalı) değerler bellekte tutulur: uygulama açık kaldıkça değişiklikler kaybolmaz
 const LSMEM = new Map();
 const lsGet = (k) => { if (LSMEM.has(k)) return LSMEM.get(k); try { return localStorage.getItem(k); } catch(e){ return null; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, v); LSMEM.delete(k); return true; } catch(e){ LSMEM.set(k, v); return false; } };
+var lsOff = false;   // hesap silinirken / çıkışta: telefona yeni kayıt yazılmaz (store.off ile aynı)
+const lsSet = (k, v) => { if (lsOff) return true; try { localStorage.setItem(k, v); LSMEM.delete(k); return true; } catch(e){ LSMEM.set(k, v); return false; } };
 // cihaz kimliği (her telefonda kalıcı, rastgele)
 const deviceId = () => { let d = lsGet("kpss__dev"); if (!d) { d = Math.random().toString(36).slice(2, 10); lsSet("kpss__dev", d); } return d; };
 let DEV = deviceId();
@@ -928,9 +959,42 @@ const CONV = {
 const conv = (k) => CONV[k.replace(/_(yks|ags|dgs|lgs|ales)$/, "")];
 const dayOfItem = (ik) => ik.split("|")[0];
 
+// Telegram dışında (Play Store uygulaması / tarayıcı) uygulama "Telegram ile giriş" sonrası alınan oturum anahtarıyla çalışır.
+// Anahtar sadece bu cihazda durur (buluta eşitlenmez). Telegram içinde her zamanki gibi Telegram imzası kullanılır.
+const B_TOKEN = "buddy_session";
+const B_ACCT = "buddy_acct";   // bu telefondaki verilerin ait olduğu hesabın işareti (Telegram dışı)
+const bToken = () => { if (inTG) return ""; try { return localStorage.getItem(B_TOKEN) || ""; } catch(e){ return ""; } };
+const bSetToken = (t) => { try { t ? localStorage.setItem(B_TOKEN, t) : localStorage.removeItem(B_TOKEN); } catch(e){} };
+// bulut: Telegram içinde Telegram CloudStorage (değişmedi); Telegram dışında giriş yapılmışsa hesaba bağlı sunucu deposu
+const cloudOn = () => can("6.9") || (!inTG && !!CONFIG.API && !!bToken());
+// sunucu deposu: Telegram CloudStorage ile aynı biçim; aynı anda gelen yazmalar tek istekte gönderilir
+const srvCloud = {
+  q: {}, waiters: [], timer: null,
+  set(k, v){ return new Promise(res => { this.q[k] = v; this.waiters.push(res); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 40); }); },
+  // bekleyen ve süren gönderimler bitene kadar bekle (hesap silinmeden / çıkıştan önce)
+  async drain(){ if (this.timer) { clearTimeout(this.timer); this.timer = null; if (Object.keys(this.q).length) await this.flush(); } await this.busy; },
+  busy: Promise.resolve(),
+  flush(){ const p = this.busy.then(() => this._flush()); this.busy = p.catch(() => {}); return p; },
+  async _flush(){
+    const items = Object.entries(this.q), ws = this.waiters; this.q = {}; this.waiters = [];
+    let ok = true;
+    for (let i = 0; i < items.length; i += 40) {   // istek başına en fazla 40 anahtar (~160 KB)
+      try { const j = await bapi("kv/set", { items: Object.fromEntries(items.slice(i, i + 40)) }); if (!j.ok) ok = false; } catch(e){ ok = false; }
+    }
+    ws.forEach(r => r(ok));
+  },
+  async get(keys){
+    try {
+      const out = {};
+      for (let i = 0; i < keys.length; i += 100) Object.assign(out, (await bapi("kv/get", { keys: keys.slice(i, i + 100) })).items || {});
+      return out;
+    } catch(e){ return null; }
+  },
+};
 const store = {
   CHUNK: 4000,             // Telegram CloudStorage bir değerde en fazla 4096 karakter tutar
   locks: {}, timers: {}, syncing: null, onChange: null, warned: false,
+  get off(){ return lsOff; }, set off(v){ lsOff = !!v; },
   get(k, def){ const v = lsGet("kpss_" + k); if (v == null) return def; try { return JSON.parse(v); } catch(e){ return def; } },
   // auto=true: uygulamanın kendi ürettiği kayıt (bugünün planının oluşması, biçim dönüşümü…) — eşitlemeye değişiklik olarak girmez
   set(k, v, auto){
@@ -939,16 +1003,17 @@ const store = {
       this.warned = true;
       setTimeout(() => say("Değişiklikler telefona kaydedilemiyor (depolama dolu ya da kapalı olabilir). Uygulama açık kaldıkça çalışmaya devam eder."), 0);
     }
-    if (!SYNC[k] || auto) return;
+    if (!SYNC[k] || auto || this.off) return;
     // bu cihazda eşitlenmemiş eski veri varsa önce onu (değişiklikten ÖNCEKİ haliyle) gölgeye al
     if (!this.sh(k)) this.saveSh(k, old === undefined ? this.emptySh(k) : this.fromApp(k, old, DEV, k.startsWith("plans")));
     this.record(k, old, v);
-    if (can("6.9")) { clearTimeout(this.timers[k]); this.timers[k] = setTimeout(() => this.push(k), 700); }
+    if (cloudOn()) { clearTimeout(this.timers[k]); this.timers[k] = setTimeout(() => this.push(k), 700); }
   },
   // bekleyen (700 ms) gönderimleri hemen yap: uygulama arka plana alınırken/kapanırken
   flush(){ for (const k of Object.keys(this.timers)) { clearTimeout(this.timers[k]); delete this.timers[k]; this.push(k); } },
   // gönder; okuma ya da yazma başarısızsa 30 sn sonra tekrar dene (uygulama açık kaldıkça)
   async push(k){
+    if (this.off) return;
     const r = await this.syncKeys([k]);
     if (!r.ok) { clearTimeout(this.timers[k]); this.timers[k] = setTimeout(() => this.push(k), 30000); }
   },
@@ -1073,14 +1138,16 @@ const store = {
   },
   cloudSet(k, v){
     return new Promise(res => {
-      const t = setTimeout(() => res(false), 8000);   // cevap gelmezse başarısız say
+      const t = setTimeout(() => res(false), inTG ? 8000 : 17000);   // cevap gelmezse başarısız say
+      if (!inTG) return srvCloud.set(k, v).then(ok => { clearTimeout(t); res(ok); });
       try { tg.CloudStorage.setItem(k, v, (err, ok) => { clearTimeout(t); res(!err && ok !== false); }); }
       catch(e){ clearTimeout(t); res(false); }
     });
   },
   cloudGet(keys){
     return new Promise(res => {
-      const t = setTimeout(() => res(null), 7000);    // Telegram cevap vermezse: okunamadı say
+      const t = setTimeout(() => res(null), inTG ? 7000 : 16000);    // Telegram/sunucu cevap vermezse: okunamadı say
+      if (!inTG) return srvCloud.get(keys).then(v => { clearTimeout(t); res(v); });
       try { tg.CloudStorage.getItems(keys, (err, vals) => { clearTimeout(t); res(err || !vals ? null : vals); }); }
       catch(e){ clearTimeout(t); res(null); }
     });
@@ -1124,7 +1191,7 @@ const store = {
   },
   // verilen anahtarları buluttakiyle birleştir, cihaza uygula, fark varsa buluta yaz
   async syncKeys(keys){
-    if (!can("6.9")) return { ok: true, changed: false };
+    if (!cloudOn() || this.off) return { ok: true, changed: false };
     keys.forEach(k => clearTimeout(this.timers[k]));
     const names = [...keys.map(k => "v2_" + k), ...keys, ...(keys.includes("attempts") ? ["attDel"] : [])];
     const raw = await this.readRaw(names);
@@ -1171,6 +1238,7 @@ new MutationObserver((ms) => { for (const m of ms) { const b = m.target; if (b.t
   .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
 document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view]").forEach(b => b.onclick = () => {
   toggleExamMenu(null, false);
+  if (setOpen && b.dataset.view !== "buddy") { closeSettings(); if (b.dataset.mode === mode) return renderMode(); }
   // 💎 Buddy düğmesi: kapalıysa açar, açıksa kapatıp sınav sayfasına döner
   if (b.dataset.view === "buddy") { haptic("medium"); if (buddyOpen) { closeBuddy(); return renderMode(); } return openBuddy(); }
   // Buddy açıkken sınav değişirse Buddy'de kalınır, o sınavın kartları gösterilir
@@ -1935,7 +2003,7 @@ try { initAll(); } catch(e){ showErr(e); }
 var buddyOpen = false, BD = null;                       // var: ilk çizimde (bu satırdan önce) de okunabilsin. BD: buddy-data.json
 // gen: her sekme/sınav değişiminde artar → geç gelen cevaplar eski ekranın üstüne çizilmez
 const B = { view: "browse", me: null, deck: [], skipped: 0, loading: false, form: null, err: "", gen: 0, busy: false, skippedIds: new Set() };
-const bReady = () => inTG && !!CONFIG.API;
+const bReady = () => !!CONFIG.API && (inTG || !!bToken());
 const NET_TIMEOUT = 15000;   // cevap gelmeyen istek bu süre sonunda iptal edilir (ekran sonsuza kadar beklemesin)
 const netErr = (msg, status = 0, data = {}) => Object.assign(new Error(msg), { status, data });
 // zaman aşımlı fetch: zayıf bağlantıda asılı kalmaz; iptal edilince "yavaş bağlantı" hatası verir
@@ -1951,8 +2019,10 @@ async function fetchT(url, opt = {}, read = (r) => r){
 }
 async function bapi(path, body, method){
   const { r, j } = await fetchT(CONFIG.API + "/api/" + path, { method: method || (body ? "POST" : "GET"),
-    headers: { "content-type": "application/json", "x-init-data": tg.initData }, body: body ? JSON.stringify(body) : undefined },
+    headers: { "content-type": "application/json", ...(inTG ? { "x-init-data": tg.initData } : { authorization: "Bearer " + bToken() }) }, body: body ? JSON.stringify(body) : undefined },
     async (r) => { let j = null; try { j = await r.json(); } catch(e){} return { r, j }; });
+  // Telegram dışında oturum geçersizse (süresi doldu / çıkış yapıldı) anahtar silinir → giriş ekranı gelir
+  if (!inTG && r.status === 401) { bSetToken(""); bResetState(); setTimeout(showGate, 0); }
   if (!r.ok) throw netErr((j && j.error) || "Bir sorun oldu, tekrar dene.", r.status, j || {});
   // 200 geldi ama JSON değil (ör. kafe/otel internetinin giriş sayfası): başarı sayılmaz
   if (!j || typeof j !== "object") throw netErr("Sunucudan beklenmeyen bir cevap geldi. İnternet bağlantını kontrol edip tekrar dene.", r.status);
@@ -1974,7 +2044,8 @@ function bBack(){
 }
 let bScrollY = 0;
 function openBuddy(){
-  if (!buddyOpen) bScrollY = window.scrollY;   // dönünce kalınan yere gelinsin
+  const fromSet = setOpen; if (setOpen) closeSettings();
+  if (!buddyOpen) { bScrollY = window.scrollY; if (!fromSet) navPush(); }   // dönünce kalınan yere gelinsin
   buddyOpen = true;
   try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.onClick(bBack); tg.BackButton.show(); } } catch(e){}
   document.querySelector("main").style.display = "none"; document.querySelector("nav").style.display = "none";
@@ -2014,7 +2085,8 @@ async function renderBuddyView(refresh){
   }
   if (!bReady()) {
     bNotice.style.display = "block"; bApp.style.display = "none";
-    bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">${!inTG ? "Buddy sadece Telegram içinde çalışır. Uygulamayı Telegram'dan aç." : "Buddy çok yakında burada! 🚀"}</p>`;
+    if (!inTG && CONFIG.API) { bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">Buddy için giriş yapmalısın.</p>`; return showGate(); }
+    bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">Buddy çok yakında burada! 🚀</p>`;
     return;
   }
   bNotice.style.display = "none"; bApp.style.display = "block";
@@ -2026,7 +2098,7 @@ async function renderBuddyView(refresh){
     bBody.innerHTML = `<div class="bempty"><div class="e">⏳</div><p class="muted">Yükleniyor…</p></div>`;
     const g = B.gen;
     try { await loadBD(); B.me = await bapi("me"); store.set("bfree", !!B.me.free); }
-    catch(e){ if (g === B.gen) bBody.innerHTML = bErrorBox(e); return; }
+    catch(e){ if (!bReady()) return renderBuddyView(); if (g === B.gen) bBody.innerHTML = bErrorBox(e); return; }   // oturum düştüyse giriş ekranı
     if (g !== B.gen) return;   // bu arada başka sekmeye geçildi; o sekme kendini çizdi
   }
   bSub.querySelector('[data-v="shop"]').textContent = B.me.free ? "🎁 Davet" : "💎 Hak";
@@ -2035,6 +2107,116 @@ async function renderBuddyView(refresh){
 const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? "⛔" : "⚠️"}</div><p>${esc(e.message)}</p>
   ${e.data?.banned || e.data?.hidden || e.status === 401 ? "" : e.data?.unpublished ? `<button onclick="bGo('mine')">Kartıma git</button>`
     : `<button class="ghost" onclick="renderBuddyView(true)">Tekrar dene</button>`}</div>`;
+
+/* ---------- Telegram ile giriş (sadece Telegram dışında) ----------
+   Uygulama sunucudan bir kerelik giriş kimliği alır ve botu açar; kişi botta "Girişi onayla"ya basınca bot 6 haneli kod verir,
+   kişi kodu buraya yazar ve oturum anahtarı alınır. Kod uygulamaya hiç gelmez (başkasının gönderdiği linkle hesap ele geçirilemez). */
+const BL = { nonce: "", link: "", until: 0, busy: false, err: "" };
+// bekleyen giriş cihazda saklanır: Telegram'a geçince Android uygulamayı kapatsa da dönünce kod yazılabilir
+const BL_KEY = "buddy_login";
+function bLoginSave(){ try { BL.nonce ? localStorage.setItem(BL_KEY, JSON.stringify({ nonce: BL.nonce, link: BL.link, until: BL.until })) : localStorage.removeItem(BL_KEY); } catch(e){} }
+const bBotName = () => BL.link.replace(/^https:\/\/t\.me\/([^?]+).*$/, "$1");
+function bLoginView(){
+  const waiting = BL.nonce && Date.now() < BL.until;
+  if (BL.nonce && !waiting) { BL.nonce = ""; bLoginSave(); BL.err = BL.err || "Giriş süresi doldu. Tekrar dene."; }
+  const errP = BL.err ? `<p id="bLoginErr" style="color:var(--danger);margin:0 0 10px">${esc(BL.err)}</p>` : "";
+  gateBody.innerHTML = waiting
+    ? `<h2>🔐 Telegram'da onayla</h2>
+       <ol style="margin:0 0 12px;padding-left:20px"><li>Telegram'da <b>@${esc(bBotName())}</b> açıldı. <b>Başlat</b>'a bas.</li>
+         <li><b>✅ Girişi onayla</b>'ya bas.</li><li>Botun verdiği <b>6 haneli kodu</b> buraya yaz.</li></ol>
+       ${errP}
+       <input id="bLoginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Kod (6 hane)"
+         style="width:100%;font-size:22px;letter-spacing:6px;text-align:center;margin:0 0 10px" onkeydown="if(event.key==='Enter')bLoginVerify()">
+       <button id="bLoginGo" style="width:100%" onclick="bLoginVerify()" ${BL.busy ? "disabled" : ""}>Giriş yap</button>
+       <div class="grid2" style="margin-top:10px"><button class="ghost" onclick="openTg(BL.link)">Telegram'ı tekrar aç</button><button class="ghost" onclick="bLoginCancel()">Vazgeç</button></div>`
+    : `<h2>👋 Hoş geldin!</h2>
+       <p style="margin:0 0 8px">Başlamak için <b>Telegram hesabınla</b> giriş yap. Çalışma verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz. Telegram'da kullandığın Buddy kartların ve hakların burada da aynen görünür.</p>
+       <p class="muted" style="margin:0 0 12px">Şifre gerekmez: Telegram açılır, botta onaylarsın, bot sana bir kod verir.</p>
+       ${errP}
+       <button id="bLoginBtn" style="width:100%" onclick="bLogin()" ${BL.busy ? "disabled" : ""}>✈️ Telegram ile giriş yap</button>
+       <p class="muted" style="margin:10px 0 0;font-size:12px">Telefonunda Telegram yüklü olmalı. Kodu kimseyle paylaşma.</p>`;
+}
+const bLoginFetch = (path, body) => fetchT(CONFIG.API + "/api/login/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) },
+  async (r) => { let j = null; try { j = await r.json(); } catch(e){} return { r, j }; });
+async function bLogin(){
+  if (BL.busy) return;
+  BL.busy = true; BL.err = ""; bLoginView();
+  try {
+    const { r, j } = await bLoginFetch("start");
+    if (!r.ok || !j || !/^[a-z0-9]{24}$/.test(j.nonce || "")) throw netErr((j && j.error) || "Giriş başlatılamadı, tekrar dene.");
+    Object.assign(BL, { nonce: j.nonce, link: String(j.link || ""), until: Date.now() + (j.expiresIn || 600000) - 5000 }); bLoginSave();
+    openTg(BL.link);
+  } catch(e){ BL.err = e.message; }
+  finally { BL.busy = false; if (gateOpen()) bLoginView(); }
+}
+async function bLoginVerify(){
+  if (BL.busy || !BL.nonce) return;
+  const inp = document.getElementById("bLoginCode"), code = (inp?.value || "").replace(/\D/g, "");
+  if (code.length !== 6) { BL.err = "Botun verdiği 6 haneli kodu yaz."; bLoginView(); const i = document.getElementById("bLoginCode"); if (i) { i.value = code; } return; }
+  BL.busy = true; BL.err = ""; bLoginView();
+  const nonce = BL.nonce;
+  try {
+    const { r, j } = await bLoginFetch("verify", { nonce, code });
+    if (r.ok && j && /^[a-z0-9]{32}$/.test(j.token || "")) {
+      // telefon başka hesabın verisini tutuyorsa (ya da bu hesap başka yerden silindiyse) önce telefon temizlenir
+      const prev = localStorage.getItem(B_ACCT), acct = /^[a-f0-9]{24}$/.test(j.acct || "") ? j.acct : "";
+      if (acct && prev && (prev !== acct || j.hasData === false)) {
+        wipeLocal(); bSetToken(j.token); try { localStorage.setItem(B_ACCT, acct); } catch(e){} return appReload();
+      }
+      if (acct) try { localStorage.setItem(B_ACCT, acct); } catch(e){}
+      bSetToken(j.token); bResetState(); BL.nonce = ""; bLoginSave(); BL.err = ""; hapticOk();
+      BL.busy = false; hideGate();
+      if (buddyOpen) renderBuddyView(true);
+      runSync(); buddyPing(); return;
+    }
+    if (r.status === 410) { BL.nonce = ""; bLoginSave(); }
+    BL.err = (j && j.error) || "Giriş yapılamadı, tekrar dene.";
+  } catch(e){ BL.err = e.message; }
+  BL.busy = false;
+  if (gateOpen()) bLoginView();
+}
+function bLoginCancel(){ BL.nonce = ""; bLoginSave(); BL.err = ""; bLoginView(); }
+// Telegram dışında giriş zorunlu: giriş yapılmamışsa (ya da oturum düştüyse) uygulamanın üstünde giriş ekranı açılır
+const needGate = () => !inTG && !!CONFIG.API && !bToken();
+const gateOpen = () => gate.style.display === "block";
+function showGate(){
+  if (!needGate()) return hideGate();
+  document.querySelectorAll(".bov").forEach(x => { if (!x.dataset.doc) x.remove(); });
+  if (!gateLogo.getAttribute("src")) gateLogo.src = "icon-192.png";   // sadece giriş ekranı açılınca indirilir
+  gate.style.display = "block"; document.body.classList.add("gated"); bLoginView();
+}
+function hideGate(){ gate.style.display = "none"; document.body.classList.remove("gated"); }
+// uygulama açılışı: bekleyen giriş varsa (Telegram'a geçince Android uygulamayı kapattıysa) kod ekranıyla devam
+function bLoginResume(){
+  if (!needGate()) return hideGate();
+  let d = null; try { d = JSON.parse(localStorage.getItem(BL_KEY) || "null"); } catch(e){}
+  if (!d || !/^[a-z0-9]{24}$/.test(d.nonce || "") || !(d.until > Date.now()) || !/^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=login_[a-z0-9]{24}$/.test(d.link || "")) { try { localStorage.removeItem(BL_KEY); } catch(e){} return showGate(); }
+  Object.assign(BL, { nonce: d.nonce, link: d.link, until: d.until });
+  showGate();
+}
+// hesap değişince (giriş / çıkış / oturum düştü) önceki hesabın ekran verileri temizlenir
+function bResetState(){
+  B.me = null; B.deck = []; B.deckExam = null; B.form = null; B.err = ""; B.view = "browse"; B.gen++; B.loading = false; B.busy = false;
+  try { B.skippedIds.clear(); } catch(e){}
+  lastPing = "";
+}
+// çıkış (sadece Telegram dışında): son değişiklikler hesaba gönderilir, sonra bu telefondaki veriler temizlenir
+// (aynı telefonda başkası giriş yaparsa verileriniz karışmasın). Tekrar giriş yapınca hesaptaki veriler geri gelir.
+function bLogout(){
+  ask("Bu cihazda çıkış yapılsın mı? Verilerin hesabında kalır, tekrar giriş yapınca geri gelir.", async () => {
+    const r = await store.syncAll().catch(() => ({ ok: false }));
+    const go = async () => {
+      store.off = true; for (const k in store.timers) clearTimeout(store.timers[k]);
+      try { await bapi("logout", {}); } catch(e){}
+      bSetToken(""); wipeLocal(); appReload();
+    };
+    if (r.ok) return go();
+    ask("Son değişikliklerin internet olmadığı için hesabına gönderilemedi. Yine de çıkış yapılırsa bu telefondaki son değişiklikler kaybolur. Çıkış yapılsın mı?", go);
+  });
+}
+// bu telefondaki uygulama verilerini temizle (cihaz kimliği dahil)
+function appReload(){ location.reload(); }   // (testlerde değiştirilir)
+function wipeLocal(){ try { localStorage.clear(); } catch(e){} try { LSMEM.clear(); } catch(e){} }
 
 /* ---------- Kartlar (kaydırmalı) ---------- */
 function bCardHTML(c, opts = {}){
@@ -2295,7 +2477,7 @@ function bRenderForm(){
     <label class="lbl">📍 İl ve ilçe</label>
     <div class="grid2"><select data-f="il">${bOpt(cities, f.il, "İl")}</select><select data-f="ilce" ${f.il ? "" : "disabled"}>${bOpt(ilceler, f.ilce, "İlçe")}</select></div>
     <div class="hint">Sadece sana yakın kişileri önce göstermek için kullanılır, kimseye gösterilmez. Bütün kartlarında aynıdır; güvenlik için 7 günde bir değiştirilebilir.</div>
-    <label class="check" style="margin-top:14px"><input type="checkbox" id="bConsent" ${f.consent ? "checked" : ""}> Kartımı yayınla. Kartımı açanlar fotoğrafımı ve kullanıcı adımı görebilir.</label>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="bConsent" ${f.consent ? "checked" : ""}> <span>Kartımı yayınla. Kartımı açanlar fotoğrafımı ve kullanıcı adımı görebilir. Kart bilgilerimin <a href="#" onclick="event.preventDefault();event.stopPropagation();openDoc('aydinlatma')" style="color:var(--link)">Aydınlatma Metni</a>'nde anlatıldığı şekilde (yurt dışındaki sunucularda saklanması dahil) işlenmesine açık rıza veriyorum.</span></label>
     <div class="err" id="bFormErr">${esc(B.err)}</div>
     ${mine ? `<div class="grid2" style="margin-top:12px"><button class="ghost" onclick="B.form=null;B.err='';bMineView()">Vazgeç</button><button id="bSave" onclick="bSave()">Kaydet</button></div>`
       : `<button id="bSave" style="width:100%;margin-top:12px" onclick="bSave()">Kartımı yayınla</button>`}</div>`;
@@ -2430,7 +2612,13 @@ function bShop(){
       ${me.freeDaily > 0
         ? `<p class="muted" style="margin:0">Her gün <b>${me.freeDaily} kart</b> ücretsiz açabilirsin, her gece yenilenir. Bugünkü ücretsiz hakkın: <b>${me.freeLeft}</b>${me.credits ? ` · Davetten kazandığın: <b>${me.credits}</b> hak` : ""}</p>`
         : `<p class="muted" style="margin:0 0 8px">Ödeme yok: kart açma hakkını arkadaşlarını davet ederek kazanırsın.</p>
-           <div class="bbig" id="bHak">${me.credits}</div><p class="muted" style="text-align:center;margin:0">kart açma hakkın var</p>`}</div>${inviteCard}`;
+           <div class="bbig" id="bHak">${me.credits}</div><p class="muted" style="text-align:center;margin:0">kart açma hakkın var</p>`}</div>${inviteCard}${bLogoutLink()}`;
+    return;
+  }
+  if (!inTG) {   // Telegram dışında satın alma yok (Play Store uygulamasında ödeme ayrıca açılacak)
+    bBody.innerHTML = `<div class="card"><h2>💎 Kart açma hakkı</h2>
+      <div class="bbig" id="bHak">${me.credits}</div><p class="muted" style="text-align:center;margin:0 0 8px">kullanılabilir hakkın var</p>
+      <p class="muted" style="margin:0">Bu uygulamada satın alma henüz açık değil. Arkadaşlarını davet ederek hak kazanabilirsin.</p></div>${inviteCard}${bLogoutLink()}`;
     return;
   }
   bBody.innerHTML = `<div class="card"><h2>💎 Kart açma hakkı</h2>
@@ -2442,10 +2630,11 @@ function bShop(){
       <p class="muted" style="margin:8px 0 0;font-size:12px">Ödeme Telegram üzerinden yapılır. Hak, ödeme onaylanınca hesabına eklenir. <a href="#" onclick="bShowTerms();return false" style="color:var(--link)">Koşullar</a> · Destek: bota /paysupport yaz.</p></div>
     ${inviteCard}`;
 }
+const bLogoutLink = () => inTG ? "" : `<p style="text-align:center;margin:14px 0 4px"><a href="#" onclick="bLogout();return false" style="color:var(--hint);font-size:13px">Bu cihazda çıkış yap</a></p>`;
 function bShowTerms(){
   const ov = document.createElement("div"); ov.className = "bov";
   ov.innerHTML = `<div class="box" style="padding:16px"><h2 style="margin:0 0 8px">Buddy Kullanım Koşulları</h2>
-    <ol style="padding-left:20px;margin:0;font-size:14px">${BUDDY_TERMS.map(t => `<li style="margin-bottom:6px">${esc(t)}</li>`).join("")}</ol>
+    <ol style="padding-left:20px;margin:0;font-size:14px">${(inTG ? BUDDY_TERMS : BUDDY_TERMS.filter(t => !/Yıldız|paysupport|satın al/i.test(t))).map(t => `<li style="margin-bottom:6px">${esc(t)}</li>`).join("")}</ol>
     <button style="width:100%;margin-top:12px" onclick="this.closest('.bov').remove()">Tamam</button></div>`;
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
   document.body.appendChild(ov);
@@ -2488,6 +2677,130 @@ function buddyPing(){
     if (d + "|" + min === lastPing) return;   // gün de karşılaştırılır: gece yarısından sonra aynı toplam yine bildirilir
     try { await bapi("ping", { minutes: min }); lastPing = d + "|" + min; } catch(e){}
   }, 3000);
+}
+
+/* ---------- ⚙️ Ayarlar ---------- */
+var setOpen = false;   // var: ayarlar tanımlanmadan önce açılan Buddy de okuyabilsin
+function toggleSettings(){ if (setOpen) { closeSettings(); renderMode(); } else openSettings(); }
+function setBack(){ const ov = document.querySelector(".bov"); if (ov) return ov.remove(); if (setOpen) { haptic(); closeSettings(); renderMode(); } }
+function openSettings(){
+  const fromB = buddyOpen; if (buddyOpen) closeBuddy();
+  if (!setOpen && !fromB) navPush();
+  setOpen = true; haptic();
+  try { if (can("6.1")) { tg.BackButton.offClick(setBack); tg.BackButton.onClick(setBack); tg.BackButton.show(); } } catch(e){}
+  document.querySelector("main").style.display = "none"; document.querySelector("nav").style.display = "none"; buddyView.style.display = "none";
+  setView.style.display = "block"; appTitle.textContent = "⚙️ Ayarlar"; setBtn.classList.add("on");
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.remove("on"));
+  toggleExamMenu(null, false); window.scrollTo(0, 0); renderSettings();
+}
+function closeSettings(){
+  if (!setOpen) return;
+  setOpen = false; setView.style.display = "none"; setBtn.classList.remove("on");
+  document.querySelector("main").style.display = ""; document.querySelector("nav").style.display = "";
+  appTitle.textContent = M().title;
+  try { if (can("6.1")) { tg.BackButton.offClick(setBack); tg.BackButton.hide(); } } catch(e){}
+}
+function renderSettings(){
+  const row = (label, act, extra = "›") => `<a href="#" class="srow" onclick="${act};return false"><span>${label}</span><span>${extra}</span></a>`;
+  const acc = inTG
+    ? `<p style="margin:0 0 6px">Telegram hesabınla kullanıyorsun.</p><p class="muted" style="margin:0">${can("6.9") ? "Verilerin telefonunda ve Telegram hesabının bulutunda saklanır." : "Verilerin bu telefonda saklanır (Telegram'ın bu sürümü bulut kaydını desteklemiyor)."}</p>`
+    : bToken()
+      ? `<p style="margin:0 0 6px">✅ Telegram hesabınla giriş yaptın.</p><p class="muted" style="margin:0 0 12px">Verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz.</p>
+         <button class="ghost" style="width:100%" onclick="bLogout()">Çıkış yap</button>`
+      : `<p class="muted" style="margin:0">Giriş yapılmadı.</p>`;
+  setView.innerHTML = `
+    <div class="card"><h2>👤 Hesap</h2>${acc}</div>
+    <div class="card"><h2>📄 Yasal</h2>
+      ${row("Gizlilik Politikası", "openDoc('gizlilik')")}${row("KVKK Aydınlatma Metni", "openDoc('aydinlatma')")}
+      ${row("Buddy Kullanım Koşulları", "bShowTerms()")}${row("Hesap silme bilgisi", "openDoc('hesap-silme')")}</div>
+    <div class="card"><h2>🛟 Destek</h2>
+      ${row("Telegram'da destek yaz", "openTg('https://t.me/sayacpuanbot')", "@sayacpuanbot")}
+      ${row("E-posta", "openMail()", "uqus.co@gmail.com")}
+      <p class="muted" style="margin:8px 0 0;font-size:13px">Botta <code>/support mesajın</code> yazarak bize ulaşabilirsin.</p></div>
+    <div class="card"><h2>🗑 Hesabı sil</h2>
+      <p class="muted" style="margin:0 0 12px">Hesabın ve bütün verilerin (sayaç, denemeler, konular, plan, Buddy kartların ve hakların) kalıcı olarak silinir. Geri alınamaz.</p>
+      <button class="danger" id="delBtn" onclick="deleteAccount()">Hesabımı ve verilerimi sil</button></div>
+    <p class="muted" style="text-align:center;font-size:12px;margin:12px 0 0">KPSS &amp; YKS Asistanı</p>`;
+}
+function openMail(){ try { if (inTG) return tg.openLink("mailto:uqus.co@gmail.com"); } catch(e){} location.href = "mailto:uqus.co@gmail.com"; }
+// yasal metinler: sitedeki sayfanın kendisi uygulama içinde pencerede gösterilir (tek kaynak; internet yoksa önbellekten)
+async function openDoc(name){
+  if (!/^(gizlilik|aydinlatma|hesap-silme)$/.test(name) || document.querySelector('.bov[data-doc]')) return;
+  const ov = document.createElement("div"); ov.className = "bov"; ov.dataset.doc = name;
+  ov.innerHTML = `<div class="box"><div class="docbox" id="docBody"><p class="muted">Yükleniyor…</p></div>
+    <div style="padding:0 16px 16px"><button style="width:100%" onclick="this.closest('.bov').remove()">Kapat</button></div></div>`;
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  document.body.appendChild(ov);
+  try {
+    const html = await fetchT(name + ".html", {}, async (r) => { if (!r.ok) throw 0; return r.text(); });
+    const main = new DOMParser().parseFromString(html, "text/html").querySelector("main");
+    if (!main) throw 0;
+    main.querySelectorAll("script, iframe, object, embed, style, link, meta, form, base, svg, img, video, audio").forEach(x => x.remove());
+    main.querySelectorAll("*").forEach(el => [...el.attributes].forEach(a => { if (/^on/i.test(a.name) || a.name === "style") el.removeAttribute(a.name); }));
+    // sayfalar arası bağlantılar pencere içinde açılsın; dış bağlantılar Telegram/tarayıcıda
+    main.querySelectorAll("a[href]").forEach(a => {
+      const h = a.getAttribute("href"), m = /^(gizlilik|aydinlatma|hesap-silme)\.html$/.exec(h);
+      if (m) a.onclick = (e) => { e.preventDefault(); ov.remove(); openDoc(m[1]); };
+      else if (/^https:\/\/t\.me\//.test(h)) a.onclick = (e) => { e.preventDefault(); openTg(h); };
+      else if (/^mailto:/.test(h)) a.onclick = (e) => { e.preventDefault(); openMail(); };
+      else a.removeAttribute("href");
+    });
+    const box = ov.querySelector("#docBody"); if (box) box.replaceChildren(...main.childNodes);
+  } catch(e){ const box = ov.querySelector("#docBody"); if (box) box.innerHTML = `<p>Metin yüklenemedi. İnternet bağlantını kontrol edip tekrar dene.</p>`; }
+}
+// hesabı sil: sunucu (Buddy + Telegram dışı veriler) → Telegram bulutu → bu telefon. Sunucu silinemezse hiçbir şey silinmez.
+function deleteAccount(){
+  ask("Hesabın ve bütün verilerin kalıcı olarak silinecek: sayaç, denemeler, konular, plan, Buddy kartların ve hakların. Bu işlem geri alınamaz. Devam edilsin mi?", () =>
+    ask("Son kez soruyorum: hesabını silmek istediğine emin misin?", doDeleteAccount));
+}
+async function doDeleteAccount(){
+  const btn = document.getElementById("delBtn"); if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = "Siliniyor…"; }
+  store.off = true; for (const k in store.timers) clearTimeout(store.timers[k]);
+  let serverDone = false;
+  try {
+    // süren eşitleme/gönderimler bitsin: silindikten sonra eski veri geri yazılmasın
+    await Promise.race([Promise.all([store.syncing, ...Object.values(store.locks), srvCloud.drain()].map(p => Promise.resolve(p).catch(() => {}))), new Promise(r => setTimeout(r, 20000))]);
+    if (CONFIG.API && (inTG || bToken())) await bapi("account/delete", {});
+    serverDone = true;
+    if (inTG && can("6.9")) await tgCloudWipe();
+  } catch(e){
+    if (btn) { btn.disabled = false; btn.textContent = "Hesabımı ve verilerimi sil"; }
+    if (!serverDone) store.off = false;   // hiçbir şey silinmedi: uygulama normal çalışmaya devam eder
+    return say(serverDone ? "Hesabın sunucudan silindi ama Telegram'daki kayıtlar silinemedi: " + e.message + " Tekrar \"Hesabımı ve verilerimi sil\"e bas."
+      : "Hesap silinemedi: " + e.message);
+  }
+  bSetToken(""); wipeLocal(); hapticOk();
+  say("Hesabın ve bütün verilerin silindi.");
+  setTimeout(() => appReload(), 1500);
+}
+// Telegram bulutundaki bu uygulamaya ait bütün kayıtlar
+function tgCloudWipe(){
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => rej(netErr("Telegram cevap vermedi, tekrar dene.")), 10000);
+    try {
+      tg.CloudStorage.getKeys((err, keys) => {
+        if (err) { clearTimeout(t); return rej(netErr("Telegram verilerine ulaşılamadı, tekrar dene.")); }
+        if (!keys || !keys.length) { clearTimeout(t); return res(); }
+        tg.CloudStorage.removeItems(keys, (e2) => { clearTimeout(t); e2 ? rej(netErr("Telegram verileri silinemedi, tekrar dene.")) : res(); });
+      });
+    } catch(e){ clearTimeout(t); rej(netErr("Telegram verileri silinemedi, tekrar dene.")); }
+  });
+}
+
+/* ---------- Telegram dışında (Play Store uygulaması) Android geri tuşu ----------
+   Ayarlar, Buddy ya da bir pencere açılınca geçmişe bir adım eklenir; geri tuşu önce açık olanı kapatır,
+   açık bir şey yoksa uygulamadan çıkılır. */
+function navPush(){ if (!inTG) try { history.pushState({ kpss: 1 }, ""); } catch(e){} }
+if (!inTG) {
+  window.addEventListener("popstate", () => {
+    const ovs = document.querySelectorAll(".bov");
+    if (ovs.length) return ovs[ovs.length - 1].remove();
+    if (setOpen) { closeSettings(); return renderMode(); }
+    if (buddyOpen) { closeBuddy(); return renderMode(); }
+    try { history.back(); } catch(e){}   // kapatılacak bir şey yok (eski adım): uygulamadan çık
+  });
+  try { new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains("bov")) navPush(); })
+    .observe(document.body, { childList: true }); } catch(e){}
 }
 
 /* ---------- Reklamlar (ads.json dosyasından okunur) ---------- */
@@ -2563,6 +2876,7 @@ async function runSync(){
 }
 runSync();
 buddyPing();   // davet sayımı için (Telegram içinde ve sunucu ayarlıysa)
+bLoginResume();   // Telegram dışında: giriş yapılmamışsa giriş ekranı (yarım kalan giriş varsa kod ekranıyla)
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { tick(); runSync(); } else store.flush(); });
 window.addEventListener("pagehide", () => store.flush());
 try { if (inTG) { tg.onEvent("activated", runSync); tg.onEvent("deactivated", () => store.flush()); } } catch(e){}

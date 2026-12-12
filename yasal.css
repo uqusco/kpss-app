@@ -1,0 +1,14 @@
+/* Yasal sayfalar (aydınlatma, gizlilik, hesap silme) — sade, okunur, açık/koyu tema */
+:root { color-scheme: light dark; --bg: #f2f3f5; --card: #fff; --text: #111418; --hint: #676c75; --link: #2481cc; }
+@media (prefers-color-scheme: dark) { :root { --bg: #17191c; --card: #222529; --text: #eceef0; --hint: #9aa0a8; --link: #5ea8e8; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 22px 0 6px; }
+.tarih { color: var(--hint); margin: 0 0 16px; font-size: 13px; }
+a { color: var(--link); }
+ul, ol { padding-left: 22px; }
+li { margin-bottom: 4px; }
+code { background: var(--card); padding: 1px 5px; border-radius: 5px; }
+.alt { margin-top: 28px; padding-top: 12px; border-top: 1px solid rgba(128, 128, 128, .3); font-size: 14px; }
