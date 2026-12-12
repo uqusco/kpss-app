@@ -76,6 +76,16 @@ header h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;line-hei
 #gate .glogo{width:88px;height:88px;border-radius:22px;display:block;margin:8px auto 12px}
 #gate h1{text-align:center;font-size:22px;margin:0 0 4px}
 #gate .gsub{text-align:center;color:var(--hint);margin:0 0 18px}
+#gate .consent{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:var(--text);margin:0 0 14px;padding:12px;border-radius:14px;background:var(--bg2);cursor:pointer;line-height:1.45}
+#gate .consent input{width:22px;height:22px;min-height:0;flex:none;margin:0;accent-color:var(--accent)}
+#gate .consent a{color:var(--link);font-weight:600}
+#gate .consent.need{outline:2px solid var(--danger)}
+#gate button:disabled{opacity:.45;cursor:not-allowed}
+#gate .or{display:flex;align-items:center;gap:10px;color:var(--hint);font-size:12px;margin:14px 0}
+#gate .or::before,#gate .or::after{content:"";flex:1;height:1px;background:rgba(128,128,128,.25)}
+#gate .gbtn{width:100%;background:#fff;color:#1F1F1F;border:1px solid #747775;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
+#gate .gbtn svg{width:18px;height:18px;flex:none}
+#gate .stack2>*+*{margin-top:10px}
 body.gated{overflow:hidden}
 .bov[data-doc]{z-index:80}   /* giriş ekranının da üstünde açılsın */
 .docbox{padding:16px 16px 8px;font-size:14px;line-height:1.55}
@@ -2160,6 +2170,12 @@ async function renderBuddyView(refresh){
     bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">Buddy çok yakında burada! 🚀</p>`;
     return;
   }
+  if (!inTG && bProv() !== "tg") {   // Google / e-posta hesabı: Buddy'de iletişim Telegram üzerinden kurulur
+    bNotice.style.display = "block"; bApp.style.display = "none";
+    bNotice.innerHTML = `<h2>💎 Buddy</h2><p style="margin:0">Buddy'de çalışma arkadaşınla <b>Telegram üzerinden</b> iletişim kurulur. Bu yüzden Buddy'yi kullanmak için <b>Telegram hesabınla</b> giriş yapmalısın.</p>
+      <p class="muted" style="margin:8px 0 0">Ayarlar'dan çıkış yapıp "Telegram ile giriş yap"ı seçebilirsin. Telegram hesabının verileri bu hesaptan ayrıdır.</p>`;
+    return;
+  }
   bNotice.style.display = "none"; bApp.style.display = "block";
   if (B.deckExam !== mode) { B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; B.deckExam = mode; }   // üstteki KPSS/YKS ya da başka cihazdan sınav değiştiyse
   // sunucu cevap verene kadar en son bilinen moda (ücretsiz/ücretli) göre etiketler
@@ -2182,7 +2198,29 @@ const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? 
 /* ---------- Telegram ile giriş (sadece Telegram dışında) ----------
    Uygulama sunucudan bir kerelik giriş kimliği alır ve botu açar; kişi botta "Girişi onayla"ya basınca bot 6 haneli kod verir,
    kişi kodu buraya yazar ve oturum anahtarı alınır. Kod uygulamaya hiç gelmez (başkasının gönderdiği linkle hesap ele geçirilemez). */
-const BL = { nonce: "", link: "", until: 0, busy: false, err: "" };
+const BL = { nonce: "", link: "", until: 0, busy: false, err: "", mode: "", em: null, opts: null };
+// Gizlilik Politikası kabulü: giriş düğmeleri ancak kutu işaretlenince çalışır; kabul edilen sürüm (tarih) sunucuda kayda geçer
+const CONSENT_VER = "2026-12-12";
+const bConsent = () => { try { return localStorage.getItem("consent_ver") === CONSENT_VER; } catch(e){ return false; } };
+function bConsentSet(on){
+  try { on ? localStorage.setItem("consent_ver", CONSENT_VER) : localStorage.removeItem("consent_ver"); } catch(e){}
+  if (on && /Gizlilik/.test(BL.err)) BL.err = "";
+  bLoginView();
+}
+const bProv = () => { try { return localStorage.getItem("buddy_prov") || "tg"; } catch(e){ return "tg"; } };
+const bWho = () => { try { return localStorage.getItem("buddy_who") || ""; } catch(e){ return ""; } };
+// açık giriş yolları (Google / e-posta) sunucudan öğrenilir; internet yoksa son bilinen
+function bLoginOpts(){
+  if (!BL.opts) { try { BL.opts = JSON.parse(localStorage.getItem("login_opts") || "null"); } catch(e){} }
+  if (BL.optsAsked) return; BL.optsAsked = true;
+  fetchT(CONFIG.API + "/api/login/options", {}, (r) => r.ok ? r.json() : null).then(j => {
+    if (!j) return;
+    const o = { google: /^[A-Za-z0-9._-]{1,200}$/.test(j.google || "") ? j.google : "", email: j.email === true };
+    BL.opts = o; try { localStorage.setItem("login_opts", JSON.stringify(o)); } catch(e){}
+    if (gateOpen() && !BL.busy) bLoginView();
+  }).catch(() => {});
+}
+const GLOGO = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
 // bekleyen giriş cihazda saklanır: Telegram'a geçince Android uygulamayı kapatsa da dönünce kod yazılabilir
 const BL_KEY = "buddy_login";
 function bLoginSave(){ try { BL.nonce ? localStorage.setItem(BL_KEY, JSON.stringify({ nonce: BL.nonce, link: BL.link, until: BL.until })) : localStorage.removeItem(BL_KEY); } catch(e){} }
@@ -2200,17 +2238,117 @@ function bLoginView(){
          style="width:100%;font-size:22px;letter-spacing:6px;text-align:center;margin:0 0 10px" onkeydown="if(event.key==='Enter')bLoginVerify()">
        <button id="bLoginGo" style="width:100%" onclick="bLoginVerify()" ${BL.busy ? "disabled" : ""}>Giriş yap</button>
        <div class="grid2" style="margin-top:10px"><button class="ghost" onclick="openTg(BL.link)">Telegram'ı tekrar aç</button><button class="ghost" onclick="bLoginCancel()">Vazgeç</button></div>`
-    : `<h2>👋 Hoş geldin!</h2>
-       <p style="margin:0 0 8px">Başlamak için <b>Telegram hesabınla</b> giriş yap. Çalışma verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz. Telegram'da kullandığın Buddy kartların ve hakların burada da aynen görünür.</p>
-       <p class="muted" style="margin:0 0 12px">Şifre gerekmez: Telegram açılır, botta onaylarsın, bot sana bir kod verir.</p>
-       ${errP}
-       <button id="bLoginBtn" style="width:100%" onclick="bLogin()" ${BL.busy ? "disabled" : ""}>✈️ Telegram ile giriş yap</button>
-       <p class="muted" style="margin:10px 0 0;font-size:12px">Telefonunda Telegram yüklü olmalı. Kodu kimseyle paylaşma.</p>`;
+    : BL.em && Date.now() < BL.em.until ? bEmailCodeView(errP) : bLoginHome(errP);
+}
+function bLoginHome(errP){
+  const ok = bConsent(), dis = BL.busy || !ok ? "disabled" : "", o = BL.opts || {};
+  const consent = `<label class="consent${!ok && BL.needConsent ? " need" : ""}" id="bConsentBox"><input type="checkbox" id="bConsent" ${ok ? "checked" : ""} onchange="bConsentSet(this.checked)">
+      <span><a href="#" onclick="openDoc('gizlilik');return false">Gizlilik Politikası</a>'nı okudum ve kabul ediyorum.
+      <a href="#" onclick="openDoc('aydinlatma');return false">KVKK Aydınlatma Metni</a>'ni okudum.</span></label>`;
+  const emailPart = !o.email ? "" : BL.mode === "email"
+    ? `<div class="stack2"><input id="bEmail" type="email" inputmode="email" autocomplete="email" maxlength="254" placeholder="E-posta adresin" value="${esc(BL.emailDraft || "")}"
+          oninput="BL.emailDraft=this.value" onkeydown="if(event.key==='Enter')bEmailStart()">
+        <div class="grid2"><button class="ghost" onclick="BL.mode='';BL.err='';bLoginView()">Vazgeç</button><button id="bEmailSend" onclick="bEmailStart()" ${dis}>Kod gönder</button></div>
+        <p class="muted" style="margin:0;font-size:12px">Şifre gerekmez: e-postana 6 haneli bir kod göndeririz. Hesabın yoksa kendiliğinden açılır.</p></div>`
+    : `<button id="bEmailBtn" class="ghost" style="width:100%" onclick="bEmailOpen()" ${dis}>✉️ E-posta ile giriş / kayıt</button>`;
+  return `<h2>👋 Hoş geldin!</h2>
+     <p style="margin:0 0 12px">Başlamak için giriş yap. Çalışma verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz.</p>
+     ${consent}${errP}
+     <button id="bLoginBtn" style="width:100%" onclick="bLogin()" ${dis}>✈️ Telegram ile giriş yap</button>
+     <p class="muted" style="margin:8px 0 0;font-size:12px">Telegram açılır, botta onaylarsın, bot sana bir kod verir. Telegram'da kullandığın Buddy kartların ve hakların burada da görünür.</p>
+     ${o.google || o.email ? `<div class="or">ya da</div><div class="stack2">
+       ${o.google ? `<button id="bGoogleBtn" class="gbtn" onclick="bGoogle()" ${dis}>${GLOGO}<span>Google ile giriş yap</span></button>` : ""}
+       ${emailPart}
+       <p class="muted" style="margin:0;font-size:12px">💎 Buddy (çalışma arkadaşı bulma) Telegram üzerinden iletişim kurduğu için sadece Telegram hesabıyla kullanılır.</p></div>` : ""}
+     ${!ok ? `<p class="muted" style="margin:12px 0 0;font-size:12px;text-align:center">Giriş yapmak için önce yukarıdaki kutuyu işaretle.</p>` : ""}`;
+}
+function bEmailCodeView(errP){
+  const canResend = Date.now() - BL.em.sent > 60000;
+  return `<h2>📧 E-postanı kontrol et</h2>
+     <p style="margin:0 0 6px"><b>${esc(BL.em.email)}</b> adresine 6 haneli bir kod gönderdik.</p>
+     <p class="muted" style="margin:0 0 12px">Gelmediyse birkaç dakika bekle ve <b>Spam / Gereksiz</b> klasörüne de bak.</p>
+     ${errP}
+     <input id="bEmailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Kod (6 hane)"
+       style="width:100%;font-size:22px;letter-spacing:6px;text-align:center;margin:0 0 10px" onkeydown="if(event.key==='Enter')bEmailVerify()">
+     <button id="bEmailGo" style="width:100%" onclick="bEmailVerify()" ${BL.busy ? "disabled" : ""}>Giriş yap</button>
+     <div class="grid2" style="margin-top:10px"><button class="ghost" onclick="bEmailResend()" ${canResend && !BL.busy ? "" : "disabled"}>Yeni kod iste</button><button class="ghost" onclick="bEmailCancel()">Vazgeç</button></div>`;
+}
+const EM_KEY = "email_login";
+function bEmailSave(){ try { BL.em ? localStorage.setItem(EM_KEY, JSON.stringify(BL.em)) : localStorage.removeItem(EM_KEY); } catch(e){} }
+function bEmailOpen(){ if (!bConsent()) return bNeedConsent(); BL.mode = "email"; BL.err = ""; bLoginView(); setTimeout(() => document.getElementById("bEmail")?.focus(), 50); }
+function bEmailCancel(){ BL.em = null; bEmailSave(); BL.err = ""; BL.mode = "email"; bLoginView(); }
+function bEmailResend(){ const e = BL.em?.email || ""; BL.em = null; bEmailSave(); BL.emailDraft = e; BL.mode = "email"; bEmailStart(); }
+function bNeedConsent(){ BL.needConsent = true; BL.err = "Devam etmek için Gizlilik Politikası'nı kabul etmelisin."; bLoginView(); }
+const EMAIL_OK = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
+async function bEmailStart(){
+  if (BL.busy) return;
+  if (!bConsent()) return bNeedConsent();
+  const email = (BL.emailDraft || document.getElementById("bEmail")?.value || "").trim();
+  if (!EMAIL_OK.test(email)) { BL.err = "Geçerli bir e-posta adresi yaz."; return bLoginView(); }
+  BL.busy = true; BL.err = ""; bLoginView();
+  try {
+    const { r, j } = await bLoginFetch("email/start", { email, consent: CONSENT_VER });
+    if (!r.ok || !j || !/^[a-z0-9]{24}$/.test(j.nonce || "")) throw netErr((j && j.error) || "Kod gönderilemedi, tekrar dene.");
+    BL.em = { nonce: j.nonce, email, until: Date.now() + (j.expiresIn || 600000) - 5000, sent: Date.now() }; bEmailSave();
+    setTimeout(() => { if (gateOpen() && BL.em) bLoginView(); }, 61000);   // "Yeni kod iste" 1 dakika sonra açılır
+  } catch(e){ BL.err = e.message; }
+  finally { BL.busy = false; if (gateOpen()) { bLoginView(); setTimeout(() => document.getElementById("bEmailCode")?.focus(), 50); } }
+}
+async function bEmailVerify(){
+  if (BL.busy || !BL.em) return;
+  const code = (document.getElementById("bEmailCode")?.value || "").replace(/\D/g, "");
+  if (code.length !== 6) { BL.err = "E-postana gelen 6 haneli kodu yaz."; return bLoginView(); }
+  BL.busy = true; BL.err = ""; bLoginView();
+  try {
+    const { r, j } = await bLoginFetch("email/verify", { nonce: BL.em.nonce, code, consent: CONSENT_VER });
+    if (r.ok && j && /^[a-z0-9]{32}$/.test(j.token || "")) { BL.em = null; bEmailSave(); BL.mode = ""; return bLoginDone(j); }
+    if (r.status === 410) { BL.em = null; bEmailSave(); BL.mode = "email"; }
+    BL.err = (j && j.error) || "Giriş yapılamadı, tekrar dene.";
+  } catch(e){ BL.err = e.message; }
+  BL.busy = false; if (gateOpen()) bLoginView();
+}
+/* Google ile giriş: Google'ın giriş sayfasına gidilir, dönüşte (adres #id_token=...) belge sunucuda doğrulanır.
+   nonce ve state cihazda saklanır: başkasının başlattığı ya da eski bir girişin belgesi kabul edilmez. */
+const G_KEY = "g_login";
+const rhex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, "0")).join("");
+function bGoogle(){
+  if (BL.busy) return;
+  if (!bConsent()) return bNeedConsent();
+  const cid = BL.opts?.google; if (!cid) return;
+  const g = { nonce: rhex(16), state: rhex(16), until: Date.now() + 10 * 60000 };
+  try { localStorage.setItem(G_KEY, JSON.stringify(g)); } catch(e){ BL.err = "Giriş başlatılamadı, tekrar dene."; return bLoginView(); }
+  const q = new URLSearchParams({ client_id: cid, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ""), response_type: "id_token",
+    scope: "openid email", nonce: g.nonce, state: g.state, prompt: "select_account" });
+  BL.busy = true; bLoginView();
+  appGo("https://accounts.google.com/o/oauth2/v2/auth?" + q);
+}
+function appGo(u){ location.href = u; }   // testte değiştirilebilsin
+// Google'dan dönüş: adresteki belge alınır, adres hemen temizlenir (geçmişte/ekranda kalmasın)
+async function bGoogleReturn(){
+  const h = new URLSearchParams((location.hash || "").slice(1));
+  if (!h.has("id_token") && !h.has("error")) return false;
+  try { history.replaceState(history.state, "", location.pathname + location.search); } catch(e){}
+  let g = null; try { g = JSON.parse(localStorage.getItem(G_KEY) || "null"); localStorage.removeItem(G_KEY); } catch(e){}
+  if (!needGate()) return true;
+  showGate();
+  if (h.has("error") || !g || g.state !== h.get("state") || !(g.until > Date.now())) {
+    BL.err = h.get("error") === "access_denied" ? "Google ile giriş iptal edildi." : "Google ile giriş tamamlanamadı. Tekrar dene.";
+    bLoginView(); return true;
+  }
+  BL.busy = true; BL.err = ""; bLoginView();
+  try {
+    const { r, j } = await bLoginFetch("google", { credential: h.get("id_token"), nonce: g.nonce, consent: CONSENT_VER });
+    if (r.ok && j && /^[a-z0-9]{32}$/.test(j.token || "")) { bLoginDone(j); return true; }
+    BL.err = (j && j.error) || "Google ile giriş yapılamadı, tekrar dene.";
+  } catch(e){ BL.err = e.message; }
+  BL.busy = false; if (gateOpen()) bLoginView();
+  return true;
 }
 const bLoginFetch = (path, body) => fetchT(CONFIG.API + "/api/login/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) },
   async (r) => { let j = null; try { j = await r.json(); } catch(e){} return { r, j }; });
 async function bLogin(){
   if (BL.busy) return;
+  if (!bConsent()) return bNeedConsent();
   BL.busy = true; BL.err = ""; bLoginView();
   try {
     const { r, j } = await bLoginFetch("start");
@@ -2227,24 +2365,25 @@ async function bLoginVerify(){
   BL.busy = true; BL.err = ""; bLoginView();
   const nonce = BL.nonce;
   try {
-    const { r, j } = await bLoginFetch("verify", { nonce, code });
-    if (r.ok && j && /^[a-z0-9]{32}$/.test(j.token || "")) {
-      // telefon başka hesabın verisini tutuyorsa (ya da bu hesap başka yerden silindiyse) önce telefon temizlenir
-      const prev = localStorage.getItem(B_ACCT), acct = /^[a-f0-9]{24}$/.test(j.acct || "") ? j.acct : "";
-      if (acct && prev && (prev !== acct || j.hasData === false)) {
-        wipeLocal(); bSetToken(j.token); try { localStorage.setItem(B_ACCT, acct); } catch(e){} return appReload();
-      }
-      if (acct) try { localStorage.setItem(B_ACCT, acct); } catch(e){}
-      bSetToken(j.token); bResetState(); BL.nonce = ""; bLoginSave(); BL.err = ""; hapticOk();
-      BL.busy = false; hideGate();
-      if (buddyOpen) renderBuddyView(true);
-      runSync(); buddyPing(); return;
-    }
+    const { r, j } = await bLoginFetch("verify", { nonce, code, consent: CONSENT_VER });
+    if (r.ok && j && /^[a-z0-9]{32}$/.test(j.token || "")) { BL.nonce = ""; bLoginSave(); return bLoginDone(j); }
     if (r.status === 410) { BL.nonce = ""; bLoginSave(); }
     BL.err = (j && j.error) || "Giriş yapılamadı, tekrar dene.";
   } catch(e){ BL.err = e.message; }
   BL.busy = false;
   if (gateOpen()) bLoginView();
+}
+// giriş tamam (Telegram / Google / e-posta): oturum anahtarı ve hesap bilgisi kaydedilir
+function bLoginDone(j){
+  const acct = /^[a-f0-9]{24}$/.test(j.acct || "") ? j.acct : "", prov = ["tg", "google", "email"].includes(j.prov) ? j.prov : "tg";
+  const keep = () => { try { if (acct) localStorage.setItem(B_ACCT, acct); localStorage.setItem("buddy_prov", prov); localStorage.setItem("buddy_who", String(j.who || "").slice(0, 254)); localStorage.setItem("consent_ver", CONSENT_VER); } catch(e){} };
+  // telefon başka hesabın verisini tutuyorsa (ya da bu hesap başka yerden silindiyse) önce telefon temizlenir
+  let prev = null; try { prev = localStorage.getItem(B_ACCT); } catch(e){}
+  if (acct && prev && (prev !== acct || j.hasData === false)) { wipeLocal(); bSetToken(j.token); keep(); return appReload(); }
+  keep(); bSetToken(j.token); bResetState(); BL.err = ""; BL.mode = ""; hapticOk();
+  BL.busy = false; hideGate();
+  if (buddyOpen) renderBuddyView(true);
+  runSync(); buddyPing();
 }
 function bLoginCancel(){ BL.nonce = ""; bLoginSave(); BL.err = ""; bLoginView(); }
 // Telegram dışında giriş zorunlu: giriş yapılmamışsa (ya da oturum düştüyse) uygulamanın üstünde giriş ekranı açılır
@@ -2254,12 +2393,14 @@ function showGate(){
   if (!needGate()) return hideGate();
   document.querySelectorAll(".bov").forEach(x => { if (!x.dataset.doc) x.remove(); });
   if (!gateLogo.getAttribute("src")) gateLogo.src = "icon-192.png";   // sadece giriş ekranı açılınca indirilir
-  gate.style.display = "block"; document.body.classList.add("gated"); bLoginView();
+  gate.style.display = "block"; document.body.classList.add("gated"); bLoginOpts(); bLoginView();
 }
 function hideGate(){ gate.style.display = "none"; document.body.classList.remove("gated"); }
 // uygulama açılışı: bekleyen giriş varsa (Telegram'a geçince Android uygulamayı kapattıysa) kod ekranıyla devam
 function bLoginResume(){
+  if (!inTG && /(^#|&)(id_token|error)=/.test(location.hash || "") && /(^#|&)state=/.test(location.hash || "")) { bLoginOpts(); bGoogleReturn(); return; }
   if (!needGate()) return hideGate();
+  try { const e = JSON.parse(localStorage.getItem(EM_KEY) || "null"); if (e && /^[a-z0-9]{24}$/.test(e.nonce || "") && e.until > Date.now() && typeof e.email === "string") BL.em = e; else localStorage.removeItem(EM_KEY); } catch(e){}
   let d = null; try { d = JSON.parse(localStorage.getItem(BL_KEY) || "null"); } catch(e){}
   if (!d || !/^[a-z0-9]{24}$/.test(d.nonce || "") || !(d.until > Date.now()) || !/^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=login_[a-z0-9]{24}$/.test(d.link || "")) { try { localStorage.removeItem(BL_KEY); } catch(e){} return showGate(); }
   Object.assign(BL, { nonce: d.nonce, link: d.link, until: d.until });
@@ -2777,7 +2918,7 @@ function renderSettings(){
   const acc = inTG
     ? `<p style="margin:0 0 6px">Telegram hesabınla kullanıyorsun.</p><p class="muted" style="margin:0">${can("6.9") ? "Verilerin telefonunda ve Telegram hesabının bulutunda saklanır." : "Verilerin bu telefonda saklanır (Telegram'ın bu sürümü bulut kaydını desteklemiyor)."}</p>`
     : bToken()
-      ? `<p style="margin:0 0 6px">✅ Telegram hesabınla giriş yaptın.</p><p class="muted" style="margin:0 0 12px">Verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz.</p>
+      ? `<p style="margin:0 0 6px">✅ ${bProv() === "google" ? "Google hesabınla" : bProv() === "email" ? "E-posta adresinle" : "Telegram hesabınla"} giriş yaptın.${bWho() ? `<br><span class="muted">${esc(bWho())}</span>` : ""}</p><p class="muted" style="margin:0 0 12px">Verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz.</p>
          <button class="ghost" style="width:100%" onclick="bLogout()">Çıkış yap</button>`
       : `<p class="muted" style="margin:0">Giriş yapılmadı.</p>`;
   const th = themePref(), tb = (v, l) => `<button data-th="${v}" class="${th === v ? "on" : ""}" onclick="setThemePref('${v}')">${l}</button>`;

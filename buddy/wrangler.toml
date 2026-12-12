@@ -13,6 +13,8 @@ ALLOWED_ORIGINS = "https://uqusco.github.io"     # uygulamanın adresi
 APP_LINK = "https://t.me/sayacpuanbot/kpss"      # davet linkinin başı
 WEBAPP_URL = "https://uqusco.github.io/kpss-app/"
 LAUNCH_AT = "2027-01-01T00:00:00+03:00"          # Buddy açılışı: bu tarihe kadar sadece kart oluşturulur. Boş bırakılırsa hep açık
+GOOGLE_CLIENT_ID = ""                            # Google ile giriş: Google Cloud OAuth istemci kimliği (boşsa düğme görünmez)
+MAIL_FROM = ""                                   # e-posta ile giriş: gönderen adres (Brevo'da doğrulanmış). BREVO_KEY gizli anahtar olarak eklenir; ikisi de yoksa kapalı
 
 # 5 dakikada bir: açılış geldiyse kart sahiplerine "Buddy açıldı" mesajı (bir kez; her çalışmada 40 kişi)
 [triggers]

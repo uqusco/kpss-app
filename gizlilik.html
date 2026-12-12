@@ -27,11 +27,11 @@
 <p><b>Çalışma verileri</b> (sınav seçimi, hedefler, denemeler, konular, çalışma süreleri, plan):</p>
 <ul>
 <li>Telegram içinde: telefonunda ve Telegram'ın bulut depolamasında (Telegram hesabına bağlı). Bu veriler bizim sunucumuza gelmez. Tek istisna: Buddy'yi kullanıyorsan ya da uygulamaya bir davet linkiyle geldiysen, davetlerin doğrulanması için o günkü toplam çalışma süren (sadece dakika sayısı) sunucuya gönderilir.</li>
-<li>Android uygulamasında: telefonunda ve Telegram hesabınla giriş yaptığın hesaba bağlı olarak sunucumuzda (Cloudflare).</li>
+<li>Android uygulamasında: telefonunda ve giriş yaptığın hesaba (Telegram, Google ya da e-posta) bağlı olarak sunucumuzda (Cloudflare).</li>
 </ul>
 <p><b>Buddy</b> (sadece kullanırsan): kartındaki bilgiler (hedef, çalışma zamanı ve süresi, iletişim türü ve kullanıcı adı, il/ilçe, cinsiyet ve tercih, isteğe bağlı fotoğraf ya da avatar), açtığın ve geçtiğin kartlar, kart açma hakların, davetlerin, bildirimlerin ve engellemelerin. İl ve ilçen hiç kimseye gösterilmez; sadece yakınındaki kişilerin kartlarını önce göstermek için kullanılır. İletişim kullanıcı adın ve net fotoğrafın sadece kartını açan kişiye gösterilir.</p>
 <p><b>Destek ve bildirimler:</b> bota yazdığın destek mesajları ve bir kartla ilgili yapılan bildirimler (bildirilen kartın bilgileri dahil), cevaplanmak ve incelenmek üzere yöneticinin Telegram sohbetine iletilir.</p>
-<p><b>Giriş ve güvenlik:</b> Android uygulamasında Telegram ile giriş yaparsın. Telegram şifren bize hiç gelmez. Sunucuda oturum anahtarının sadece bir özeti tutulur. IP adresin kötüye kullanımı önlemek için anlık olarak işlenir ve kaydedilmez.</p>
+<p><b>Giriş ve güvenlik:</b> Android uygulamasında Telegram, Google ya da e-posta ile giriş yaparsın. Hiçbir şifren bize gelmez. Google ile girişte Google bize sadece hesabının değişmez kimlik numarasını ve e-posta adresini bildirir. E-posta ile girişte adresine 6 haneli bir kod gönderilir; kodlar 10 dakika sonra silinir, gönderim sınırı için adresin geri çevrilemez özeti 1 gün tutulur. Giriş yaparken Gizlilik Politikası'nı kabul ettiğin ve bunun tarihi kaydedilir. Sunucuda oturum anahtarının sadece bir özeti tutulur. IP adresin kötüye kullanımı önlemek için anlık olarak işlenir ve kaydedilmez.</p>
 <p><b>Ödemeler:</b> Ücretli dönemde kart açma hakkı sadece Telegram içinde, Telegram Yıldızı ile satın alınabilir. Ödeme Telegram tarafından yapılır. Biz sadece işlem numarasını, tutarı ve tarihi saklarız.</p>
 <p><b>Reklamlar:</b> Uygulamada kendi sponsorlarımızın duyuruları gösterilebilir. Bunlar için senin hakkında hiçbir bilgi toplanmaz veya paylaşılmaz.</p>
 
@@ -44,7 +44,7 @@
 </ul>
 
 <h2>Paylaşım</h2>
-<p>Verilerin sadece hizmeti çalıştıran altyapı sağlayıcılarında (Telegram, Cloudflare) işlenir. Buddy kartın, kartını açan diğer kullanıcılara gösterilir. Bunun dışında yalnızca kanunen zorunlu olduğunda yetkili kurumlarla paylaşılabilir.</p>
+<p>Verilerin sadece hizmeti çalıştıran altyapı sağlayıcılarında (Telegram, Cloudflare; Google ile girişte Google, e-posta ile girişte e-posta gönderim hizmeti Brevo) işlenir. Buddy kartın, kartını açan diğer kullanıcılara gösterilir. Bunun dışında yalnızca kanunen zorunlu olduğunda yetkili kurumlarla paylaşılabilir.</p>
 
 <h2>Güvenlik</h2>
 <p>Bütün bağlantılar şifrelidir (HTTPS). Telegram içindeki istekler Telegram'ın imzasıyla, Android uygulamasındaki istekler oturum anahtarıyla doğrulanır. Hesabına yeni bir cihazdan giriş yapılınca bot sana haber verir. Bota <code>/cikis</code> yazarak bütün cihazlardaki girişlerini kapatabilirsin.</p>

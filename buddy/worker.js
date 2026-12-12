@@ -6,7 +6,9 @@
    - Davetleri sayar (davet edilen 7 gün içinde 2 gün açıp toplam 30 dk çalışırsa geçerli; her 5 geçerli davete 1 hak)
    - Bildirimleri yöneticiye (ADMIN_ID) iletir; yönetici kartı kaldırabilir / kullanıcıyı engelleyebilir
    Ortam değişkenleri (wrangler.toml / secret): BOT_TOKEN (gizli), WEBHOOK_SECRET (gizli), ADMIN_ID, STAR_PRICE,
-   ALLOWED_ORIGINS, APP_LINK, TG_API (test için) */
+   ALLOWED_ORIGINS, APP_LINK, TG_API (test için),
+   GOOGLE_CLIENT_ID (Google ile giriş; boşsa kapalı), BREVO_KEY (gizli) + MAIL_FROM (e-posta ile giriş; boşsa kapalı),
+   GOOGLE_JWKS / MAIL_API (sadece test için) */
 import DATA from "../buddy-data.json";
 
 const KPSS = new Map(DATA.kpss), AGS = new Map(DATA.ags);   // AGS: ÖSYM kılavuzundaki öğretmenlik alanları
@@ -319,12 +321,95 @@ async function cleanupLogins(env) {
     env.DB.prepare("DELETE FROM logins WHERE created < ?").bind(now - LOGIN_TTL),
     env.DB.prepare("DELETE FROM sessions WHERE last_seen < ?").bind(now - SESSION_TTL),
     env.DB.prepare("DELETE FROM skips WHERE at < ?").bind(now - SKIP_DAYS * DAY),
+    env.DB.prepare("DELETE FROM email_logins WHERE created < ?").bind(now - LOGIN_TTL),
+    env.DB.prepare("DELETE FROM mail_log WHERE at < ?").bind(now - DAY),
   ]);
+}
+
+/* ---------------- Google ve e-posta ile giriş (Telegram dışı) ----------------
+   Bu hesapların kimliği EKSİ sayıdır (Telegram kimlikleriyle karışmaz). Uygulama verileri (kv) çalışır; Buddy kartları
+   Telegram üzerinden iletişim kurduğu için Buddy sadece Telegram hesabıyla kullanılır.
+   Aynı doğrulanmış e-posta Google ile de, kodla da gelse aynı hesaba girer. */
+const CONSENT_RE = /^\d{4}-\d{2}-\d{2}$/;   // kabul edilen Gizlilik Politikası sürümü (tarih)
+const CONSENT_MSG = "Devam etmek için Gizlilik Politikası'nı kabul etmelisin.";
+const MAIL_PER_DAY = 5, MAIL_GAP = 60000, MAIL_DAILY_CAP = 250;   // adres başı günde 5 kod (en az 1 dk arayla); toplam günde 250 (ücretsiz gönderim sınırı)
+const normEmail = (e) => String(e || "").trim().toLowerCase();
+const EMAIL_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,24}$/;
+const mailOn = (env) => !!(env.BREVO_KEY && env.MAIL_FROM);
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+let GKEYS = { at: 0, keys: [], tried: 0 };
+async function googleKeys(env, force) {
+  const now = Date.now();
+  if (GKEYS.keys.length && (now - GKEYS.at < 3600e3) && !(force && now - GKEYS.tried > 60000)) return GKEYS.keys;
+  GKEYS.tried = now;   // bilinmeyen anahtarla gelen istekler Google'a sürekli istek attırmasın (dakikada en fazla 1 yenileme)
+  const r = await fetch(env.GOOGLE_JWKS || "https://www.googleapis.com/oauth2/v3/certs");
+  if (!r.ok) throw new Error("jwks " + r.status);
+  GKEYS = { at: now, keys: (await r.json()).keys || [], tried: now };
+  return GKEYS.keys;
+}
+// Google kimlik belgesi (ID token): imza (Google'ın açık anahtarı), yayımlayan, bu uygulama için verilmiş olması, süresi
+async function verifyGoogle(env, tok) {
+  tok = String(tok || ""); const p = tok.split(".");
+  if (p.length !== 3 || tok.length > 4096) return null;
+  let h, c; try { h = JSON.parse(new TextDecoder().decode(b64u(p[0]))); c = JSON.parse(new TextDecoder().decode(b64u(p[1]))); } catch (e) { return null; }
+  if (h.alg !== "RS256" || typeof h.kid !== "string") return null;
+  let jwk = (await googleKeys(env)).find(k => k.kid === h.kid);
+  if (!jwk) jwk = (await googleKeys(env, true)).find(k => k.kid === h.kid);
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  if (!(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64u(p[2]), enc(p[0] + "." + p[1])))) return null;
+  const now = Date.now() / 1000;
+  if (!["accounts.google.com", "https://accounts.google.com"].includes(c.iss) || c.aud !== env.GOOGLE_CLIENT_ID) return null;
+  if (!(c.exp > now) || !(c.iat > now - LOGIN_TTL / 1000) || !(c.iat < now + 300)) return null;   // sadece son 10 dakikada verilmiş belge
+  if (typeof c.sub !== "string" || !/^[0-9]{1,40}$/.test(c.sub)) return null;
+  return c;
+}
+// hesap: (sağlayıcı, kimlik) → kullanıcı kimliği (eksi sayı). Aynı doğrulanmış e-postanın diğer sağlayıcıdaki hesabına bağlanır.
+async function accountFor(env, prov, sub, email) {
+  const q = () => env.DB.prepare("SELECT user_id FROM accounts WHERE prov = ?1 AND sub = ?2").bind(prov, sub).first();
+  let r = await q();
+  if (r) { if (email) await env.DB.prepare("UPDATE accounts SET email = ?1 WHERE prov = ?2 AND sub = ?3 AND email IS NOT ?1").bind(email, prov, sub).run(); return r.user_id; }
+  let uid = email ? (await env.DB.prepare("SELECT user_id FROM accounts WHERE email = ? LIMIT 1").bind(email).first())?.user_id : null;
+  if (!uid) { const a = new Uint32Array(2); crypto.getRandomValues(a); uid = -((a[0] & 0xfffff) * 4294967296 + a[1] + 1); }
+  await env.DB.prepare("INSERT INTO accounts (prov, sub, user_id, email, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT(prov, sub) DO NOTHING")
+    .bind(prov, sub, uid, email || null, Date.now()).run();
+  return (await q()).user_id;   // aynı anda iki giriş: ilk yazılan geçerli
+}
+// oturum anahtarı ver (bütün giriş yolları için ortak) + Gizlilik Politikası kabulünü kaydet
+async function issueSession(env, uid, consent, extra = {}) {
+  const now = Date.now(), token = rid(32);
+  await env.DB.batch([
+    // en fazla MAX_SESSIONS cihaz: en eskiler düşer
+    env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?1 AND th NOT IN (SELECT th FROM sessions WHERE user_id = ?1 ORDER BY last_seen DESC LIMIT ?2)`).bind(uid, MAX_SESSIONS - 1),
+    env.DB.prepare("INSERT INTO sessions (th, user_id, created, last_seen) VALUES (?, ?, ?, ?)").bind(await sha256(token), uid, now, now),
+    env.DB.prepare("INSERT INTO consents (user_id, ver, at) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET ver = ?2, at = ?3").bind(uid, consent, now),
+  ]);
+  // acct: hesabın değişmez işareti (kimlik değil). Telefon başka hesabın verisini tutuyorsa uygulama onu siler.
+  // hasData: hesapta kayıtlı veri var mı (yoksa ve telefon bu hesabın eski verisini tutuyorsa hesap silinmiştir → telefon da silinir)
+  const acct = (await sha256((env.WEBHOOK_SECRET || "") + ":acct:" + uid)).slice(0, 24);
+  const hasData = !!(await env.DB.prepare("SELECT 1 FROM kv WHERE user_id = ? LIMIT 1").bind(uid).first());
+  return json({ token, acct, hasData, ...extra });
+}
+async function sendMail(env, to, code) {
+  const text = `KPSS & YKS Asistanı giriş kodun: ${code}\n\nKod 10 dakika geçerlidir. Kodu kimseyle paylaşma.\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0F172A"><p>KPSS &amp; YKS Asistanı giriş kodun:</p>
+    <p style="font-size:30px;font-weight:bold;letter-spacing:6px;margin:12px 0">${code}</p>
+    <p>Kod 10 dakika geçerlidir. Kodu kimseyle paylaşma.</p><p style="color:#5A6478;font-size:13px">Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.</p></div>`;
+  try {
+    const r = await fetch(env.MAIL_API || "https://api.brevo.com/v3/smtp/email", { method: "POST",
+      headers: { "api-key": env.BREVO_KEY, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ sender: { name: "KPSS & YKS Asistanı", email: env.MAIL_FROM }, to: [{ email: to }], subject: `Giriş kodun: ${code}`, textContent: text, htmlContent: html }) });
+    if (!r.ok) console.error("mail", r.status);   // adres/anahtar günlüğe yazılmaz
+    return r.ok;
+  } catch (e) { console.error("mail", "ağ"); return false; }
 }
 async function loginApi(req, env, path) {
   const now = Date.now();
+  // hangi giriş yolları açık (Google kimliği herkese açık bir bilgidir)
+  if (path === "login/options" && req.method === "GET") return json({ google: env.GOOGLE_CLIENT_ID || "", email: mailOn(env) });
   if (req.method !== "POST") return err("Bulunamadı.", 404);
   const body = await req.json().catch(() => ({}));
+  const consent = CONSENT_RE.test(body.consent || "") ? body.consent : "";
   // giriş uçları IP (IPv6'da /64) başı dakikada 10 istekle sınırlı: veritabanı kotası korunur, kod tahmin edilemez.
   // yerel uygulama testi (ALLOWED_ORIGINS="*") tek tarayıcıdan çok giriş yapar: sınır orada atlanır (sunucu testleri sınırı ayrıca dener)
   const localTest = (env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).includes("*");
@@ -338,6 +423,7 @@ async function loginApi(req, env, path) {
     const nonce = String(body.nonce || ""), code = String(body.code || "").replace(/\D/g, "");
     if (!/^[a-z0-9]{24}$/.test(nonce)) return err("Giriş bilgisi hatalı. Tekrar dene.", 400);
     if (!/^\d{6}$/.test(code)) return err("Botun verdiği 6 haneli kodu yaz.", 400, { wrongCode: true });
+    if (!consent) return err(CONSENT_MSG, 400, { consent: true });
     // deneme hakkı tek işlemde alınır (aynı anda gönderilen çok sayıda istekle 5 sınırı aşılamaz); onaylanmamışsa sayılmaz
     const t = await env.DB.prepare(`UPDATE logins SET tries = tries + 1 WHERE nonce = ?1 AND user_id IS NOT NULL AND tries < ?2 AND created > ?3
       RETURNING code, tries`).bind(nonce, LOGIN_TRIES, now - LOGIN_TTL).first();
@@ -350,23 +436,67 @@ async function loginApi(req, env, path) {
       // doğru kod: giriş tek işlemde silinir → aynı girişle ikinci anahtar alınamaz
       const done = await env.DB.prepare("DELETE FROM logins WHERE nonce = ?1 RETURNING user_id").bind(nonce).first();
       if (!done) return err("Giriş süresi doldu. Tekrar 'Telegram ile giriş yap'a bas.", 410, { expired: true });
-      const uid = done.user_id, token = rid(32);
-      await env.DB.batch([
-        // en fazla MAX_SESSIONS cihaz: en eskiler düşer
-        env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?1 AND th NOT IN (SELECT th FROM sessions WHERE user_id = ?1 ORDER BY last_seen DESC LIMIT ?2)`).bind(uid, MAX_SESSIONS - 1),
-        env.DB.prepare("INSERT INTO sessions (th, user_id, created, last_seen) VALUES (?, ?, ?, ?)").bind(await sha256(token), uid, now, now),
-      ]);
+      const uid = done.user_id, res = await issueSession(env, uid, consent, { prov: "tg" });
       await send(env, uid, "📱 <b>Yeni bir cihazda Buddy'ye giriş yapıldı.</b>\nBu sen değilsen hemen /cikis yaz: bütün cihazlardaki girişler kapanır.");
-      // acct: hesabın değişmez işareti (kimlik değil). Telefon başka hesabın verisini tutuyorsa uygulama onu siler.
-      // hasData: hesapta kayıtlı veri var mı (yoksa ve telefon bu hesabın eski verisini tutuyorsa hesap silinmiştir → telefon da silinir)
-      const acct = (await sha256((env.WEBHOOK_SECRET || "") + ":acct:" + uid)).slice(0, 24);
-      const hasData = !!(await env.DB.prepare("SELECT 1 FROM kv WHERE user_id = ? LIMIT 1").bind(uid).first());
-      return json({ token, acct, hasData });
+      return res;
     }
     const left = LOGIN_TRIES - t.tries;
     if (left <= 0) {
       await env.DB.prepare("DELETE FROM logins WHERE nonce = ?").bind(nonce).run();
       return err("Çok fazla yanlış kod. Tekrar 'Telegram ile giriş yap'a bas.", 410, { expired: true });
+    }
+    return err(`Kod yanlış. ${left} deneme hakkın kaldı.`, 400, { wrongCode: true, left });
+  }
+  if (path === "login/google") {
+    if (!env.GOOGLE_CLIENT_ID) return err("Bulunamadı.", 404);
+    if (!consent) return err(CONSENT_MSG, 400, { consent: true });
+    const nonce = String(body.nonce || "");
+    if (!/^[a-f0-9]{32}$/.test(nonce)) return err("Giriş bilgisi hatalı. Tekrar dene.", 400);
+    const c = await verifyGoogle(env, body.credential).catch(e => { console.error("google", String(e.message || e).slice(0, 40)); return null; });
+    if (!c || c.nonce !== nonce) return err("Google ile giriş doğrulanamadı. Tekrar dene.", 401, { google: true });
+    const email = c.email_verified === true && typeof c.email === "string" && EMAIL_RE.test(normEmail(c.email)) ? normEmail(c.email) : "";
+    return issueSession(env, await accountFor(env, "google", c.sub, email), consent, { prov: "google", who: email });
+  }
+  if (path === "login/email/start") {
+    if (!mailOn(env)) return err("Bulunamadı.", 404);
+    const email = normEmail(body.email);
+    if (email.length > 254 || !EMAIL_RE.test(email)) return err("Geçerli bir e-posta adresi yaz.", 400, { badEmail: true });
+    if (!consent) return err(CONSENT_MSG, 400, { consent: true });
+    if (!localTest && !(await allowed(env.RL_LOGIN, "em:" + email))) return err(SLOW, 429, { slow: true });
+    const eh = await sha256("mail:" + email);   // gönderim kaydında adresin kendisi tutulmaz
+    const mine = await env.DB.prepare("SELECT COUNT(*) n, MAX(at) last FROM mail_log WHERE h = ?1 AND at > ?2").bind(eh, now - DAY).first();
+    if (mine.last && now - mine.last < MAIL_GAP) return err("Kod az önce gönderildi. 1 dakika sonra tekrar dene.", 429, { slow: true, wait: true });
+    if (mine.n >= MAIL_PER_DAY) return err("Bu adrese bugün çok fazla kod gönderildi. Yarın tekrar dene.", 429, { slow: true });
+    const all = await env.DB.prepare("SELECT COUNT(*) n FROM mail_log WHERE at > ?").bind(now - DAY).first();
+    if (all.n >= MAIL_DAILY_CAP) return err("E-posta ile giriş bugün çok yoğun. Telegram ile giriş yapabilir ya da yarın tekrar deneyebilirsin.", 503);
+    const nonce = rid(24), code = code6();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO email_logins (nonce, email, code, created) VALUES (?, ?, ?, ?)").bind(nonce, email, code, now),
+      env.DB.prepare("INSERT INTO mail_log (h, at) VALUES (?, ?)").bind(eh, now),
+    ]);
+    if (!(await sendMail(env, email, code))) {
+      await env.DB.prepare("DELETE FROM email_logins WHERE nonce = ?").bind(nonce).run();
+      return err("E-posta gönderilemedi. Adresi kontrol edip tekrar dene.", 502);
+    }
+    return json({ nonce, expiresIn: LOGIN_TTL });
+  }
+  if (path === "login/email/verify") {
+    const nonce = String(body.nonce || ""), code = String(body.code || "").replace(/\D/g, "");
+    if (!/^[a-z0-9]{24}$/.test(nonce)) return err("Giriş bilgisi hatalı. Tekrar dene.", 400);
+    if (!/^\d{6}$/.test(code)) return err("E-postana gelen 6 haneli kodu yaz.", 400, { wrongCode: true });
+    if (!consent) return err(CONSENT_MSG, 400, { consent: true });
+    const t = await env.DB.prepare("UPDATE email_logins SET tries = tries + 1 WHERE nonce = ?1 AND tries < ?2 AND created > ?3 RETURNING code, tries")
+      .bind(nonce, LOGIN_TRIES, now - LOGIN_TTL).first();
+    if (!t) return err("Kodun süresi doldu. Yeni kod iste.", 410, { expired: true });
+    if (safeEq(t.code, code)) {
+      const done = await env.DB.prepare("DELETE FROM email_logins WHERE nonce = ?1 RETURNING email").bind(nonce).first();
+      if (!done) return err("Kodun süresi doldu. Yeni kod iste.", 410, { expired: true });
+      return issueSession(env, await accountFor(env, "email", done.email, done.email), consent, { prov: "email", who: done.email });
+    }
+    const left = LOGIN_TRIES - t.tries;
+    if (left <= 0) {
+      await env.DB.prepare("DELETE FROM email_logins WHERE nonce = ?").bind(nonce).run();
+      return err("Çok fazla yanlış kod. Yeni kod iste.", 410, { expired: true });
     }
     return err(`Kod yanlış. ${left} deneme hakkın kaldı.`, 400, { wrongCode: true, left });
   }
@@ -390,6 +520,16 @@ async function api(req, env, url, ctx) {
   const path = url.pathname.slice(5), method = req.method;
   // uygulama verisi eşitlemesi (kv/*) ayrı sayılır: çok değişiklik yapan biri Buddy'de "yavaşla" uyarısı almasın
   if (!(await allowed(env.RL_USER, (path.startsWith("kv/") ? "k:" : "u:") + uid))) return err(SLOW, 429, { slow: true });
+  // Google / e-posta hesapları (eksi kimlik): sadece uygulama verileri, çıkış ve hesap silme. Buddy Telegram hesabı ister.
+  if (uid < 0) {
+    const body = method === "POST" ? await req.json().catch(() => ({})) : {};
+    if (path === "kv/get" && method === "POST") return kvGet(env, uid, body);
+    if (path === "kv/set" && method === "POST") return kvSet(env, uid, body);
+    if (path === "account/delete" && method === "POST") { await deleteAccount(env, uid); return json({ ok: true }); }
+    if (path === "logout" && method === "POST") { if (auth.th) await env.DB.prepare("DELETE FROM sessions WHERE th = ?").bind(auth.th).run(); return json({ ok: true }); }
+    if (path === "ping") return json({ ok: true, skipped: true });
+    return err("Buddy kartları Telegram üzerinden iletişim kurar. Buddy'yi kullanmak için Telegram hesabınla giriş yapmalısın.", 403, { needTelegram: true });
+  }
   // çalışma süresi (ping) sadece Buddy kullanan ya da davet linkiyle gelen kişiden alınır: yeni kayıt açmaz
   if (path === "ping" && !/^r_/.test(auth.startParam || "") && !(await getUser(env, uid))) return json({ ok: true, skipped: true });
   const user = await ensureUser(env, uid, auth.startParam);
@@ -709,6 +849,8 @@ async function deleteAccount(env, uid) {
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM logins WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM kv WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM accounts WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM consents WHERE user_id = ?").bind(uid),
     // davet ettiği kişilerdeki "davet eden" bağı kopar (tekrar gelirse eski davetler ona sayılmaz)
     env.DB.prepare("UPDATE users SET ref_by = NULL WHERE ref_by = ?").bind(uid),
     ...(u?.ref_by ? [env.DB.prepare("INSERT OR IGNORE INTO gone (h, at) VALUES (?, ?)").bind(await goneHash(env, uid), Date.now())] : []),
