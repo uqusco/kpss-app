@@ -1702,14 +1702,15 @@ function renderAttempts(){
         <td style="text-align:right" class="muted">${p === undefined ? "" : fmt(p, 2)}</td>
         <td style="text-align:right;color:${col};font-weight:600">${d === null ? "" : (d > 0.004 ? "▲ +" : d < -0.004 ? "▼ " : "") + fmt(d, 2)}</td></tr>`;
     }).join("") + `</table>`;
-  const shown = list.slice(-attShow).reverse(), more = list.length - shown.length;
-  attemptList.innerHTML = `<table class="atttable"><tr><th>Deneme</th><th>Tür</th><th>Net</th><th>${netOnly ? "" : "Puan"}</th><th></th></tr>` +
+  // eskiden yeniye (Deneme 1 en üstte); çok deneme varsa en son 50'si, öncekiler düğmeyle açılır
+  const shown = list.slice(-attShow), more = list.length - shown.length;
+  attemptList.innerHTML = (more > 0 ? `<button class="ghost" style="width:100%;margin-bottom:8px" onclick="attShow += 50; renderAttempts()">Önceki denemeleri göster (${more} deneme daha)</button>` : "") +
+    `<table class="atttable"><tr><th>Deneme</th><th>Tür</th><th>Net</th><th>${netOnly ? "" : "Puan"}</th><th></th></tr>` +
     shown.map(a=>`<tr class="${a.s ? "hassub" : ""}">
       <td class="attname">${esc(a.n)}<div class="muted" style="font-size:11px">${new Date(a.t).toLocaleDateString("tr-TR")}</div></td>
       <td>${esc(tname(a.p))}</td><td>${netOnly ? `<b>${fmt(a.net, 2)}</b>` : fmt(a.net, 2)}</td><td>${netOnly ? "" : `<b>${fmt(a.sc, 2)}</b>`}</td>
       <td><button class="small ghost" onclick="delAttempt(${+a.t})" aria-label="Denemeyi sil">🗑</button></td></tr>
-      ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>` +
-    (more > 0 ? `<button class="ghost" style="width:100%;margin-top:8px" onclick="attShow += 50; renderAttempts()">Daha fazla göster (${more} deneme daha)</button>` : "");
+      ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>`;
 }
 let attShow = 50;   // listede gösterilen deneme sayısı (çok deneme varken sayfa ağırlaşmasın)
 /* İki denemenin netlerini karşılaştırma satırları. Aynı dersler doğrudan; farklı giriş şekliyle (ders ders / GY-GK toplam)
