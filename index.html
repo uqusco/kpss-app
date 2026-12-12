@@ -15,11 +15,14 @@ if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) {
     const l = document.createElement("link"); l.rel = r; l.href = h; document.head.appendChild(l);
   });
   const m = document.createElement("meta"); m.name = "theme-color"; m.content = "#4F46E5"; document.head.appendChild(m);
-  // açık temada yeni tasarımın renkleri (koyu temada koyu renkler kalır)
-  try {
-    const dq = matchMedia("(prefers-color-scheme: dark)"), f = () => document.documentElement.classList.toggle("lite", !dq.matches);
-    f(); dq.addEventListener && dq.addEventListener("change", f);
-  } catch(e){ document.documentElement.classList.add("lite"); }
+  // görünüm: Ayarlar'daki seçime göre (Otomatik = telefonun ayarı)
+  let dq = null; try { dq = matchMedia("(prefers-color-scheme: dark)"); } catch(e){}
+  window.ntTheme = () => {
+    let pref = "auto"; try { pref = localStorage.getItem("theme_pref") || "auto"; } catch(e){}
+    const dark = pref === "dark" || (pref !== "light" && !!(dq && dq.matches)), r = document.documentElement;
+    r.classList.toggle("lite", !dark); r.classList.toggle("dk", dark); r.style.colorScheme = dark ? "dark" : "light";
+  };
+  window.ntTheme(); try { dq && dq.addEventListener && dq.addEventListener("change", window.ntTheme); } catch(e){}
 }
 </script>
 <style>
@@ -45,6 +48,8 @@ if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) {
 @media (prefers-color-scheme: dark){
   :root:not(.tg){ --bg:#17191c; --bg2:#222529; --text:#eceef0; --hint:#8b9098; --accent:#818CF8; --accent-text:#0F172A; --link:#A5B4FC; }
 }
+/* koyu görünüm (Ayarlar'dan seçilince ya da telefon koyu temadaysa) */
+:root.dk{ --bg:#17191c; --bg2:#222529; --text:#eceef0; --hint:#8b9098; --accent:#818CF8; --accent-text:#0F172A; --link:#A5B4FC; color-scheme: dark; }
 /* açık tema (Telegram'ın açık teması dahil): ferah, sade tasarım */
 :root.lite{ --bg:#ffffff; --bg2:#F4F5FB; --text:#0F172A; --hint:#5A6478; --accent:#4F46E5; --accent-text:#ffffff; --link:#4338CA;
   --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 18px rgba(15,23,42,.04); --navshadow: 0 6px 24px rgba(15,23,42,.12); color-scheme: light; }
@@ -819,15 +824,30 @@ const inTG = !!(tg && tg.initData);                          // gerçekten Teleg
 const can = (v) => { try { return inTG && tg.isVersionAtLeast(v); } catch(e){ return false; } };
 // Telegram teması: eski sürümler secondary_bg_color göndermez → koyu temada açık gri zemin üstüne açık yazı kalırdı.
 // Gönderilmediyse arka plan renginden (yazı rengine doğru biraz kaydırarak) türetilir.
+function themePref(){ try { const v = localStorage.getItem("theme_pref"); return v === "light" || v === "dark" ? v : "auto"; } catch(e){ return "auto"; } }
+function setThemePref(v){
+  try { v === "auto" ? localStorage.removeItem("theme_pref") : localStorage.setItem("theme_pref", v); } catch(e){}
+  if (inTG) applyTheme(); else if (window.ntTheme) window.ntTheme();
+  if (setOpen) renderSettings();
+}
 function applyTheme(){
   const root = document.documentElement, p = (tg && tg.themeParams) || {};
   try { root.style.colorScheme = tg.colorScheme === "dark" ? "dark" : "light"; } catch(e){}
   const hex = (s) => /^#[0-9a-f]{6}$/i.test(s || "") ? [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)) : null;
   const cssVar = (n) => { try { return getComputedStyle(root).getPropertyValue(n).trim(); } catch(e){ return ""; } };
   const bg = hex(p.bg_color || cssVar("--tg-theme-bg-color")), tx = hex(p.text_color || cssVar("--tg-theme-text-color"));
-  // açık Telegram temasında uygulamanın kendi (ferah) renkleri kullanılır; koyu temada Telegram'ın renkleri
-  const lite = !(tg && tg.colorScheme === "dark") && !(bg && bg.reduce((a, b) => a + b, 0) / 3 < 128);
-  root.classList.toggle("lite", lite);
+  // Ayarlar'daki görünüm seçimi: Açık / Koyu her zaman o; Otomatik'te açık Telegram temasında uygulamanın kendi (ferah) renkleri,
+  // koyu Telegram temasında Telegram'ın renkleri
+  const pref = themePref(), dk = pref === "dark";
+  const lite = pref === "light" || (!dk && !(tg && tg.colorScheme === "dark") && !(bg && bg.reduce((a, b) => a + b, 0) / 3 < 128));
+  root.classList.toggle("lite", lite); root.classList.toggle("dk", dk);
+  if (lite || dk) try { root.style.colorScheme = lite ? "light" : "dark"; } catch(e){}
+  if (dk) {
+    root.style.removeProperty("--bg2"); root.style.removeProperty("--hint");
+    root.style.setProperty("--danger", "#ff8080"); root.style.setProperty("--ok", "#4cd68f");
+    try { if (can("6.9")) { tg.setHeaderColor("#222529"); tg.setBackgroundColor("#222529"); } else tg.setHeaderColor("secondary_bg_color"); } catch(e){}
+    return;
+  }
   if (lite) {
     root.style.removeProperty("--bg2"); root.style.removeProperty("--hint");
     root.style.setProperty("--danger", "#c4262e"); root.style.setProperty("--ok", "#18794e");
@@ -2261,7 +2281,7 @@ function bLogout(){
 }
 // bu telefondaki uygulama verilerini temizle (cihaz kimliği dahil)
 function appReload(){ location.reload(); }   // (testlerde değiştirilir)
-function wipeLocal(){ try { localStorage.clear(); } catch(e){} try { LSMEM.clear(); } catch(e){} }
+function wipeLocal(){ const th = themePref(); try { localStorage.clear(); if (th !== "auto") localStorage.setItem("theme_pref", th); } catch(e){} try { LSMEM.clear(); } catch(e){} }   // görünüm seçimi cihaz ayarıdır, kalır
 
 /* ---------- Kartlar (kaydırmalı) ---------- */
 function bCardHTML(c, opts = {}){
@@ -2754,8 +2774,11 @@ function renderSettings(){
       ? `<p style="margin:0 0 6px">✅ Telegram hesabınla giriş yaptın.</p><p class="muted" style="margin:0 0 12px">Verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz.</p>
          <button class="ghost" style="width:100%" onclick="bLogout()">Çıkış yap</button>`
       : `<p class="muted" style="margin:0">Giriş yapılmadı.</p>`;
+  const th = themePref(), tb = (v, l) => `<button data-th="${v}" class="${th === v ? "on" : ""}" onclick="setThemePref('${v}')">${l}</button>`;
   setView.innerHTML = `
     <div class="card"><h2>👤 Hesap</h2>${acc}</div>
+    <div class="card"><h2>🌓 Görünüm</h2><div class="seg" id="themeSeg">${tb("auto", "Otomatik")}${tb("light", "☀️ Açık")}${tb("dark", "🌙 Koyu")}</div>
+      <p class="muted" style="margin:8px 0 0;font-size:13px">Otomatik: telefonunun${inTG ? " / Telegram'ın" : ""} temasına uyar.</p></div>
     <div class="card"><h2>📄 Yasal</h2>
       ${row("Gizlilik Politikası", "openDoc('gizlilik')")}${row("KVKK Aydınlatma Metni", "openDoc('aydinlatma')")}
       ${row("Buddy Kullanım Koşulları", "bShowTerms()")}${row("Hesap silme bilgisi", "openDoc('hesap-silme')")}</div>
