@@ -174,6 +174,19 @@ details:first-of-type{border-top:0}
 summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;font-weight:600;min-height:44px}
 summary::-webkit-details-marker{display:none}
 .topic{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:14px;min-height:44px}
+/* Konular → Video dersler (YouTube oynatma listesi) */
+.ytbox{margin:10px 0 4px;padding:12px;border-radius:16px;background:var(--bg2)}
+.ytbox .yth{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin:0 0 8px}
+.ytbox .yth .ytlogo{width:26px;height:18px;border-radius:5px;background:#FF0000;display:flex;align-items:center;justify-content:center;flex:none}
+.ytbox .yth .ytlogo::after{content:"";border-left:7px solid #fff;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent;margin-left:2px}
+.ytbox .ytt{flex:1;min-width:0;overflow-wrap:anywhere}
+.ytrow{display:flex;gap:8px}
+.ytrow input{flex:1;min-width:0;background:var(--bg)}
+.ytv{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 0;font-size:14px}
+.ytv input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--accent)}
+.ytv button{flex:1;min-width:0;min-height:44px;text-align:left;background:none;color:var(--text);font-weight:500;padding:6px 0;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ytv.done button{text-decoration:line-through;color:var(--hint)}
+.ytv .no{color:var(--hint);font-size:12px;width:24px;flex:none;text-align:right}
 .topic input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
 .topic .q{margin-left:auto;color:var(--hint);font-size:12px;white-space:nowrap}
 .topic.done .t{text-decoration:line-through;color:var(--hint)}
@@ -993,6 +1006,8 @@ const SYNC = {
   topics: "map", topics_yks: "map", topics_ags: "map", topics_dgs: "map", topics_lgs: "map", attempts: "map",
   plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map", plans_lgs: "map", plans_ales: "map", topics_ales: "map",
   exam_ales: "reg", ptype_ales: "reg", goal_ales: "reg", best_ales: "reg", log_ales: "cnt",
+  yt: "map", yt_yks: "map", yt_ags: "map", yt_dgs: "map", yt_lgs: "map", yt_ales: "map",          // ders başına YouTube oynatma listesi
+  ytw: "map", ytw_yks: "map", ytw_ags: "map", ytw_dgs: "map", ytw_lgs: "map", ytw_ales: "map",    // izlendi işaretli videolar
   log: "cnt", log_yks: "cnt", log_ags: "cnt", log_dgs: "cnt", log_lgs: "cnt", pomo_n: "cnt", pomo_m: "cnt",   // pomo_n/pomo_m: günlük Pomodoro oturum sayısı/dakikası
 };
 const SYNC_KEYS = Object.keys(SYNC);
@@ -1014,6 +1029,14 @@ const newer = (a, b) => a.t > b.t || (a.t === b.t && String(a.d) > String(b.d));
 const CONV = {
   topics: {
     to: (v) => { const o = {}; for (const k in v || {}) if (v[k]) o[k] = 1; return o; },
+    from: (it) => ({ ...it }),
+  },
+  ytw: {
+    to: (v) => { const o = {}; for (const k in v || {}) if (v[k] && /^[A-Za-z0-9_-]{11}$/.test(k)) o[k] = 1; return o; },
+    from: (it) => ({ ...it }),
+  },
+  yt: {
+    to: (v) => { const o = {}; for (const k in v || {}) { const x = v[k]; if (/^\d{1,2}$/.test(k) && x && typeof x.id === "string" && Array.isArray(x.items)) o[k] = x; } return o; },
     from: (it) => ({ ...it }),
   },
   attempts: {
@@ -1078,7 +1101,7 @@ const srvCloud = {
   async get(keys){
     try {
       const out = {};
-      for (let i = 0; i < keys.length; i += 100) Object.assign(out, (await bapi("kv/get", { keys: keys.slice(i, i + 100) })).items || {});
+      for (let i = 0; i < keys.length; i += 90) Object.assign(out, (await bapi("kv/get", { keys: keys.slice(i, i + 90) })).items || {});   // sunucunun eski sürümü 100'de hata verirdi
       return out;
     } catch(e){ return null; }
   },
@@ -1678,16 +1701,82 @@ function renderTopics(){
       <div class="bar" style="margin:8px 0 4px;height:5px"><i style="width:${c/s.topics.length*100}%"></i></div>
       ${s.topics.map(([t,q],ti)=>`<label class="topic ${done[si+"_"+ti]?"done":""}">
         <input type="checkbox" data-k="${si}_${ti}" ${done[si+"_"+ti]?"checked":""}><span class="t">${t}</span>${q?`<span class="q">~${q} soru</span>`:""}</label>`).join("")}
+      ${ytBlock(si)}
     </details>`;
   }).join("");
   const pct = Math.round(ok/all*100);
   topicPct.textContent = `%${pct}`; topicBar.style.width = pct+"%";
-  topicList.querySelectorAll("input").forEach(el=>el.onchange=()=>{
+  topicList.querySelectorAll("input[data-k]").forEach(el=>el.onchange=()=>{
     const d = store.get(key("topics"), {}); if (el.checked) d[el.dataset.k]=1; else delete d[el.dataset.k];
     store.set(key("topics"), d); haptic(el.checked?"medium":"light"); renderTopics(); renderBuddy();
   });
   topicList.querySelectorAll("details").forEach(el=>el.ontoggle=()=>store.set(key("open_"+el.dataset.si), el.open));
 }
+
+/* ---------- Konular → Video dersler (YouTube oynatma listesi) ----------
+   Ders başına bir oynatma listesi: link yapıştırılır, videolar sunucu üzerinden YouTube'dan alınır (anahtar sunucuda).
+   Hangi videonun izlendiğini YouTube hiçbir uygulamaya vermez: kişi izleyince kutuyu işaretler (hesaba eşitlenir). */
+var YT_SHOW = 30;
+// özellik açık mı (sunucuda YouTube anahtarı var mı): son bilinen giriş seçeneklerinden (BL henüz tanımlanmamış olabilir)
+function ytOn(){ try { return !!(JSON.parse(localStorage.getItem("login_opts") || "null") || {}).yt; } catch(e){ return false; } }
+var ytOpen = {};   // listesi tamamen açık dersler (bu oturumda)
+var ytBusy = {};
+function ytListId(raw){
+  raw = String(raw || "").trim();
+  if (/^[A-Za-z0-9_-]{12,64}$/.test(raw)) return raw;
+  try { const u = new URL(raw); if (/(^|\.)(youtube\.com|youtu\.be)$/i.test(u.hostname)) { const l = u.searchParams.get("list") || ""; if (/^[A-Za-z0-9_-]{12,64}$/.test(l)) return l; } } catch(e){}
+  return "";
+}
+function ytBlock(si){
+  const pl = store.get(key("yt"), {})[si], on = ytOn();
+  if (!pl && !on) return "";
+  const head = (title, extra = "") => `<div class="yth"><span class="ytlogo" aria-hidden="true"></span><span class="ytt">${title}</span>${extra}</div>`;
+  if (!pl) return `<div class="ytbox" data-yt="${si}">${head("Video dersler")}
+      <p class="muted" style="margin:0 0 8px;font-size:13px">Bu dersin YouTube oynatma listesinin linkini yapıştır; videolar buraya gelir, izledikçe işaretlersin.</p>
+      <div class="ytrow"><input type="url" inputmode="url" placeholder="Oynatma listesi linki" aria-label="YouTube oynatma listesi linki" data-ytin="${si}" onkeydown="if(event.key==='Enter')ytAdd(${si})">
+        <button class="small" onclick="ytAdd(${si})" ${ytBusy[si] ? "disabled" : ""}>${ytBusy[si] ? "…" : "Ekle"}</button></div></div>`;
+  const w = store.get(key("ytw"), {}), seen = pl.items.filter(([v]) => w[v]).length, all = pl.items.length;
+  const list = ytOpen[si] ? pl.items : pl.items.slice(0, YT_SHOW);
+  return `<div class="ytbox" data-yt="${si}">${head(esc(pl.title), `<span class="muted" style="font-weight:600">${seen}/${all}</span>`)}
+      <div class="bar" style="margin:0 0 8px;height:5px"><i style="width:${all ? seen / all * 100 : 0}%"></i></div>
+      ${all ? "" : `<p class="muted" style="margin:0;font-size:13px">Bu listede izlenebilir video yok.</p>`}
+      ${list.map(([v, t], i) => `<div class="ytv ${w[v] ? "done" : ""}"><input type="checkbox" data-ytv="${v}" aria-label="İzledim" ${w[v] ? "checked" : ""}>
+        <button onclick="ytPlay('${v}','${pl.id}')">${esc(t)}</button><span class="no">${i + 1}</span></div>`).join("")}
+      ${all > YT_SHOW && !ytOpen[si] ? `<button class="ghost small" style="width:100%;margin-top:6px" onclick="ytOpen[${si}]=1;renderTopics()">Tümünü göster (${all - YT_SHOW} video daha)</button>` : ""}
+      ${pl.more ? `<p class="muted" style="margin:6px 0 0;font-size:12px">İlk 500 video alındı.</p>` : ""}
+      <div class="grid2" style="margin-top:10px">${on ? `<button class="ghost small" onclick="ytRefresh(${si})" ${ytBusy[si] ? "disabled" : ""}>${ytBusy[si] ? "…" : "↻ Yenile"}</button>` : "<span></span>"}
+        <button class="ghost small" onclick="ytRemove(${si})">Listeyi kaldır</button></div></div>`;
+}
+async function ytFetchList(si, id){
+  ytBusy[si] = true; renderTopics();
+  try {
+    const j = await bapi("yt?list=" + encodeURIComponent(id));
+    if (!j || !Array.isArray(j.items)) throw new Error("Liste alınamadı, tekrar dene.");
+    const items = j.items.filter(x => Array.isArray(x) && /^[A-Za-z0-9_-]{11}$/.test(x[0]) && typeof x[1] === "string").map(([v, t]) => [v, t.slice(0, 150)]).slice(0, 500);
+    const all = store.get(key("yt"), {}); all[si] = { id, title: String(j.title || "YouTube listesi").slice(0, 120), items, more: !!j.more, at: Date.now() };
+    store.set(key("yt"), all); hapticOk();
+    return true;
+  } catch(e){ say(e.message || "Liste alınamadı, tekrar dene."); return false; }
+  finally { ytBusy[si] = false; renderTopics(); }
+}
+function ytAdd(si){
+  const inp = topicList.querySelector(`[data-ytin="${si}"]`), id = ytListId(inp && inp.value);
+  if (!id) return say("Geçerli bir YouTube oynatma listesi linki yapıştır. Linkte \"list=\" olmalı (YouTube'da listeyi açıp Paylaş → Bağlantıyı kopyala).");
+  if (!bReady()) return say("Video dersler için giriş yapmalısın.");
+  ytFetchList(si, id);
+}
+function ytRefresh(si){ const pl = store.get(key("yt"), {})[si]; if (pl) ytFetchList(si, pl.id); }
+function ytRemove(si){
+  ask("Bu dersin video listesi kaldırılsın mı? (İzlendi işaretlerin silinmez; listeyi tekrar eklersen geri gelir.)", () => {
+    const all = store.get(key("yt"), {}); delete all[si]; store.set(key("yt"), all); delete ytOpen[si]; haptic(); renderTopics();
+  });
+}
+function ytPlay(v, list){ if (/^[A-Za-z0-9_-]{11}$/.test(v)) openAdLink(`https://www.youtube.com/watch?v=${v}` + (/^[A-Za-z0-9_-]{12,64}$/.test(list) ? `&list=${list}` : "")); }
+document.addEventListener("change", (e) => {
+  const el = e.target; if (!el.matches || !el.matches("input[data-ytv]")) return;
+  const w = store.get(key("ytw"), {}); if (el.checked) w[el.dataset.ytv] = 1; else delete w[el.dataset.ytv];
+  store.set(key("ytw"), w); haptic(el.checked ? "medium" : "light"); renderTopics();
+});
 
 /* ---------- Denemeler ---------- */
 const attType = {};   // Denemeler sekmesinde seçili puan türü (mod başına)
@@ -2244,9 +2333,11 @@ function bLoginOpts(){
   if (BL.optsAsked) return; BL.optsAsked = true;
   fetchT(CONFIG.API + "/api/login/options", {}, (r) => r.ok ? r.json() : null).then(j => {
     if (!j) return;
-    const o = { google: /^[A-Za-z0-9._-]{1,200}$/.test(j.google || "") ? j.google : "", email: j.email === true };
+    const o = { google: /^[A-Za-z0-9._-]{1,200}$/.test(j.google || "") ? j.google : "", email: j.email === true, yt: j.yt === true };
+    const ytChanged = !!(BL.opts && BL.opts.yt) !== o.yt;
     BL.opts = o; try { localStorage.setItem("login_opts", JSON.stringify(o)); } catch(e){}
     if (gateOpen() && !BL.busy) bLoginView();
+    if (ytChanged) renderTopics();
   }).catch(() => {});
 }
 const GLOGO = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
@@ -3121,6 +3212,7 @@ async function runSync(){
 }
 runSync();
 buddyPing();   // davet sayımı için (Telegram içinde ve sunucu ayarlıysa)
+if (CONFIG.API) bLoginOpts();   // açık özellikler (Telegram içinde de: Video dersler)
 bLoginResume();   // Telegram dışında: giriş yapılmamışsa giriş ekranı (yarım kalan giriş varsa kod ekranıyla)
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { tick(); runSync(); } else store.flush(); });
 window.addEventListener("pagehide", () => store.flush());

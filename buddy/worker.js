@@ -8,7 +8,8 @@
    Ortam değişkenleri (wrangler.toml / secret): BOT_TOKEN (gizli), WEBHOOK_SECRET (gizli), ADMIN_ID, STAR_PRICE,
    ALLOWED_ORIGINS, APP_LINK, TG_API (test için),
    GOOGLE_CLIENT_ID (Google ile giriş; boşsa kapalı), BREVO_KEY (gizli) + MAIL_FROM (e-posta ile giriş; boşsa kapalı),
-   GOOGLE_JWKS / MAIL_API (sadece test için) */
+   YT_KEY (gizli; YouTube oynatma listesi okuma, boşsa kapalı),
+   GOOGLE_JWKS / MAIL_API / YT_API (sadece test için) */
 import DATA from "../buddy-data.json";
 
 const KPSS = new Map(DATA.kpss), AGS = new Map(DATA.ags);   // AGS: ÖSYM kılavuzundaki öğretmenlik alanları
@@ -323,6 +324,7 @@ async function cleanupLogins(env) {
     env.DB.prepare("DELETE FROM skips WHERE at < ?").bind(now - SKIP_DAYS * DAY),
     env.DB.prepare("DELETE FROM email_logins WHERE created < ?").bind(now - LOGIN_TTL),
     env.DB.prepare("DELETE FROM mail_log WHERE at < ?").bind(now - DAY),
+    env.DB.prepare("DELETE FROM yt_log WHERE at < ?").bind(now - DAY),
   ]);
 }
 
@@ -390,6 +392,49 @@ async function issueSession(env, uid, consent, extra = {}) {
   const hasData = !!(await env.DB.prepare("SELECT 1 FROM kv WHERE user_id = ? LIMIT 1").bind(uid).first());
   return json({ token, acct, hasData, ...extra });
 }
+/* ---------------- YouTube oynatma listesi (Konular → Video dersler) ----------------
+   Uygulama listenin kimliğini gönderir; sunucu YouTube Data API'den liste adını ve videoların kimlik + adlarını alır.
+   Anahtar sunucuda kalır. Hiçbir şey kaydedilmez (sadece aynı liste 6 saat önbellekte tutulur, kotayı korumak için).
+   Kişi başı günde en fazla YT_PER_DAY yeni okuma (önbellekten gelenler sayılmaz). İzlenen videolar YouTube'dan alınamaz
+   (Google bunu hiçbir uygulamaya vermiyor): kişi kendisi işaretler. */
+const YT_PAGES = 10, YT_PER_DAY = 30, YT_CACHE = 6 * 3600;   // en fazla 500 video
+const YT_LIST = /^[A-Za-z0-9_-]{12,64}$/, YT_VID = /^[A-Za-z0-9_-]{11}$/;
+async function ytFetch(env, path) {
+  const r = await fetch(`${env.YT_API || "https://www.googleapis.com/youtube/v3"}/${path}&key=${encodeURIComponent(env.YT_KEY)}`);
+  let j = null; try { j = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, j, reason: j?.error?.errors?.[0]?.reason || "" };
+}
+async function ytApi(env, uid, list) {
+  if (!env.YT_KEY) return err("Bulunamadı.", 404);
+  list = String(list || "");
+  if (!YT_LIST.test(list)) return err("Geçerli bir YouTube oynatma listesi linki yapıştır.", 400, { badList: true });
+  const cache = typeof caches !== "undefined" ? caches.default : null, ck = new Request("https://yt-cache.invalid/" + list);
+  try { const hit = cache && await cache.match(ck); if (hit) return json(await hit.json()); } catch (e) {}
+  const now = Date.now(), used = await env.DB.prepare("SELECT COUNT(*) n FROM yt_log WHERE user_id = ? AND at > ?").bind(uid, now - DAY).first();
+  if (used.n >= YT_PER_DAY) return err("Bugün çok fazla liste yenilendi. Yarın tekrar dene.", 429, { slow: true });
+  await env.DB.prepare("INSERT INTO yt_log (user_id, at) VALUES (?, ?)").bind(uid, now).run();
+  const busy = () => err("YouTube şu an cevap vermiyor. Biraz sonra tekrar dene.", 503);
+  const pl = await ytFetch(env, `playlists?part=snippet&maxResults=1&id=${list}`);
+  if (!pl.ok) { console.error("yt", pl.status, pl.reason); return pl.status === 403 || pl.status >= 500 ? busy() : err("Oynatma listesi okunamadı.", 400, { badList: true }); }
+  const head = pl.j?.items?.[0];
+  if (!head) return err("Oynatma listesi bulunamadı. Liste 'Herkese açık' ya da 'Liste dışı' olmalı (gizli listeler okunamaz).", 404, { notFound: true });
+  const items = [], seen = new Set(); let token = "", more = false;
+  for (let i = 0; i < YT_PAGES; i++) {
+    const r = await ytFetch(env, `playlistItems?part=snippet&maxResults=50&playlistId=${list}${token ? "&pageToken=" + encodeURIComponent(token) : ""}`);
+    if (!r.ok) { console.error("yt", r.status, r.reason); if (!items.length) return busy(); break; }
+    for (const it of r.j?.items || []) {
+      const v = it?.snippet?.resourceId?.videoId, t = String(it?.snippet?.title || "").replace(/\s+/g, " ").trim().slice(0, 150);
+      if (!YT_VID.test(v || "") || seen.has(v) || !t || t === "Private video" || t === "Deleted video") continue;   // gizli/silinmiş videolar atlanır
+      seen.add(v); items.push([v, t]);
+    }
+    token = r.j?.nextPageToken || "";
+    if (!token) break;
+    if (i === YT_PAGES - 1) more = true;
+  }
+  const out = { id: list, title: String(head.snippet?.title || "YouTube listesi").replace(/\s+/g, " ").trim().slice(0, 120), items, more };
+  try { if (cache) await cache.put(ck, new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": `max-age=${YT_CACHE}` } })); } catch (e) {}
+  return json(out);
+}
 async function sendMail(env, to, code) {
   const text = `KPSS & YKS Asistanı giriş kodun: ${code}\n\nKod 10 dakika geçerlidir. Kodu kimseyle paylaşma.\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0F172A"><p>KPSS &amp; YKS Asistanı giriş kodun:</p>
@@ -406,7 +451,7 @@ async function sendMail(env, to, code) {
 async function loginApi(req, env, path) {
   const now = Date.now();
   // hangi giriş yolları açık (Google kimliği herkese açık bir bilgidir)
-  if (path === "login/options" && req.method === "GET") return json({ google: env.GOOGLE_CLIENT_ID || "", email: mailOn(env) });
+  if (path === "login/options" && req.method === "GET") return json({ google: env.GOOGLE_CLIENT_ID || "", email: mailOn(env), yt: !!env.YT_KEY });
   if (req.method !== "POST") return err("Bulunamadı.", 404);
   const body = await req.json().catch(() => ({}));
   const consent = CONSENT_RE.test(body.consent || "") ? body.consent : "";
@@ -523,7 +568,9 @@ async function api(req, env, url, ctx) {
   const uid = auth.user.id;
   const path = url.pathname.slice(5), method = req.method;
   // uygulama verisi eşitlemesi (kv/*) ayrı sayılır: çok değişiklik yapan biri Buddy'de "yavaşla" uyarısı almasın
-  if (!(await allowed(env.RL_USER, (path.startsWith("kv/") ? "k:" : "u:") + uid))) return err(SLOW, 429, { slow: true });
+  if (!(await allowed(env.RL_USER, (path.startsWith("kv/") ? "k:" : path === "yt" ? "y:" : "u:") + uid))) return err(SLOW, 429, { slow: true });
+  // YouTube oynatma listesi (Konular → Video dersler): Buddy'den bağımsız, kullanıcı kaydı açmaz
+  if (path === "yt" && method === "GET") return ytApi(env, uid, url.searchParams.get("list"));
   // çalışma süresi (ping) sadece Buddy kullanan ya da davet linkiyle gelen kişiden alınır: yeni kayıt açmaz
   if (path === "ping" && !/^r_/.test(auth.startParam || "") && !(await getUser(env, uid))) return json({ ok: true, skipped: true });
   const user = await ensureUser(env, uid, auth.startParam);
@@ -798,12 +845,14 @@ async function api(req, env, url, ctx) {
    Telegram içinde uygulama verileri Telegram CloudStorage'da durur (sunucuya hiç gelmez). Telegram dışında aynı veriler
    kişinin hesabına bağlı olarak burada saklanır; sınırlar Telegram'ınkiyle aynıdır. */
 const KV_KEY = /^[A-Za-z0-9_-]{1,128}$/, KV_MAX_KEYS = 1024, KV_MAX_VAL = 4096, KV_BATCH = 100;
+const D1_IN = 90;   // D1 bir sorguda en fazla 100 değer bağlar: anahtar listeleri 90'arlık parçalarla sorgulanır
 async function kvGet(env, uid, body) {
   const keys = Array.isArray(body.keys) ? body.keys : null;
   if (!keys || keys.length > KV_BATCH || !keys.every(k => typeof k === "string" && KV_KEY.test(k))) return err("Geçersiz istek.", 400);
   const items = {};
-  if (keys.length) {
-    const rows = await env.DB.prepare(`SELECT k, v FROM kv WHERE user_id = ?1 AND k IN (${keys.map((_, i) => "?" + (i + 2)).join(",")})`).bind(uid, ...keys).all();
+  for (let i = 0; i < keys.length; i += D1_IN) {
+    const part = keys.slice(i, i + D1_IN);
+    const rows = await env.DB.prepare(`SELECT k, v FROM kv WHERE user_id = ?1 AND k IN (${part.map((_, j) => "?" + (j + 2)).join(",")})`).bind(uid, ...part).all();
     for (const r of rows.results) items[r.k] = r.v;
   }
   return json({ items });
@@ -815,9 +864,14 @@ async function kvSet(env, uid, body) {
   if (!ent.length) return json({ ok: true });
   const put = ent.filter(([, v]) => v !== ""), del = ent.filter(([, v]) => v === "").map(([k]) => k);
   if (put.length) {   // anahtar sayısı sınırı (yeni anahtarlar için)
-    const have = await env.DB.prepare(`SELECT COUNT(*) n, SUM(CASE WHEN k IN (${put.map((_, i) => "?" + (i + 2)).join(",")}) THEN 1 ELSE 0 END) old FROM kv WHERE user_id = ?1`)
-      .bind(uid, ...put.map(([k]) => k)).first();
-    if (have.n - (have.old || 0) + put.length > KV_MAX_KEYS) return err("Kayıt sınırı doldu.", 413);
+    let n = 0, old = 0;
+    for (let i = 0; i < put.length; i += D1_IN) {
+      const part = put.slice(i, i + D1_IN).map(([k]) => k);
+      const have = await env.DB.prepare(`SELECT COUNT(*) n, SUM(CASE WHEN k IN (${part.map((_, j) => "?" + (j + 2)).join(",")}) THEN 1 ELSE 0 END) old FROM kv WHERE user_id = ?1`)
+        .bind(uid, ...part).first();
+      n = have.n; old += have.old || 0;
+    }
+    if (n - old + put.length > KV_MAX_KEYS) return err("Kayıt sınırı doldu.", 413);
   }
   const now = Date.now();
   await env.DB.batch([
@@ -845,6 +899,7 @@ async function deleteAccount(env, uid) {
     env.DB.prepare("DELETE FROM kv WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM accounts WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM consents WHERE user_id = ?").bind(uid),
+    env.DB.prepare("DELETE FROM yt_log WHERE user_id = ?").bind(uid),
     // davet ettiği kişilerdeki "davet eden" bağı kopar (tekrar gelirse eski davetler ona sayılmaz)
     env.DB.prepare("UPDATE users SET ref_by = NULL WHERE ref_by = ?").bind(uid),
     ...(u?.ref_by ? [env.DB.prepare("INSERT OR IGNORE INTO gone (h, at) VALUES (?, ?)").bind(await goneHash(env, uid), Date.now())] : []),
