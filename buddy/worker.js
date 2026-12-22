@@ -266,6 +266,8 @@ export function validateCard(body) {
   return { keep, card: { exam, goal, slot: body.slot, hours: +body.hours, ctype: body.ctype, contact: c.v, il: body.il, ilce: body.ilce, avatar, photo, blur,
     gender: body.gender, gpref: body.gpref } };
 }
+// listeler için sütunlar: net fotoğrafın kendisi (kart başına ~200 KB) okunmaz, sadece "var mı" bilgisi (photo = 0/1)
+const LIST_COLS = "c.cid, c.exam, c.goal, c.slot, c.hours, c.ctype, c.avatar, c.photo_blur, c.gender, (c.photo IS NOT NULL) AS photo";
 const publicCard = (r) => ({
   cid: r.cid, exam: r.exam, goal: goalLabel(r.exam, JSON.parse(r.goal)), slot: SLOTS.get(r.slot) || "", hours: r.hours,
   ctype: r.ctype, avatar: r.avatar || "", blur: r.photo_blur || null, hasPhoto: !!r.photo, gender: r.gender || null,
@@ -601,7 +603,7 @@ async function api(req, env, url, ctx) {
     const cards = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ?").bind(uid).all();
     const pending = await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 0 AND first_seen > ?").bind(uid, now - REF_WINDOW).first();
     const revealed = await env.DB.prepare(
-      `SELECT c.*, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid JOIN users u ON u.id = c.user_id
+      `SELECT ${LIST_COLS}, c.contact, r.at AS rat FROM reveals r JOIN cards c ON c.cid = r.cid JOIN users u ON u.id = c.user_id
        WHERE r.viewer = ?1 AND ${REVEALED_OK} ORDER BY r.at DESC LIMIT 200`).bind(uid, null, user.gender || null).all();
     const byExam = { kpss: null, yks: null, ags: null, dgs: null, ales: null };
     for (const c of cards.results) byExam[c.exam] = ownCard(c);
@@ -675,7 +677,7 @@ async function api(req, env, url, ctx) {
     if (!mine) return err("Kartlara bakmak için önce kendi kartını oluştur.", 409, { needCard: true });
     const inactive = ownInactive(mine); if (inactive) return inactive;
     const rows = await env.DB.prepare(`
-      SELECT c.* FROM cards c
+      SELECT ${LIST_COLS} FROM cards c
       JOIN users u ON u.id = c.user_id
       WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND c.user_id <> ?2
         AND c.cid NOT IN (SELECT cid FROM reveals WHERE viewer = ?2)
@@ -941,7 +943,10 @@ async function adminCmd(env, c, rest, arg, to) {
   if (c === "/yardim" || c === "/help") await send(env, to, ADMIN_HELP);
   else if (c === "/cevap") {
       const [dest, ...t] = rest;
-      if (/^\d+$/.test(dest || "") && t.length) { await send(env, +dest, "🛟 <b>Destek cevabı</b>\n" + escH(t.join(" "))); await send(env, to, "Gönderildi."); }
+      if (/^\d+$/.test(dest || "") && t.length) {
+        const r = await send(env, +dest, "🛟 <b>Destek cevabı</b>\n" + escH(t.join(" ")));
+        await send(env, to, r.ok ? "Gönderildi." : "⚠️ Gönderilemedi: " + escH(r.description || "bilinmeyen hata") + "\nKişi botu engellemiş ya da kimlik yanlış olabilir.");
+      }
       else await send(env, to, "Kullanım: /cevap KULLANICI_ID mesaj");
   } else if (c === "/iade") {
       const pay = await env.DB.prepare("SELECT * FROM payments WHERE charge_id = ?").bind(arg).first();

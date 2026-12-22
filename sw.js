@@ -1,7 +1,7 @@
 /* KPSS & YKS Asistanı — çevrimdışı açılış (sadece Telegram dışında kaydedilir: Play Store uygulaması / tarayıcı).
    Kural: önce ağ (en yeni sürüm); ağ yoksa ya da 2,5 sn'de cevap vermezse son kaydedilen kopya. Sadece bu sitenin dosyaları;
    Telegram, Buddy sunucusu gibi başka adreslere dokunulmaz. Sürüm değişince CACHE adını artır. */
-const CACHE = "kpss-asistan-v5";
+const CACHE = "kpss-asistan-v6";
 const CORE = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
   "./gizlilik.html", "./aydinlatma.html", "./hesap-silme.html", "./yasal.css",
   "./fonts/jakarta-latin.woff2", "./fonts/jakarta-latin-ext.woff2"];
@@ -29,11 +29,15 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;          // başka sitelere karışma
   const page = req.mode === "navigate";
+  // uygulama sayfası tek adla saklanır; başka sayfa (gizlilik.html…) KENDİ adıyla, yoksa çevrimdışı açılışta uygulama yerine o gelir.
+  // "?v=…" gibi ekler atılır: aynı dosyanın kopyaları birikmesin
+  const root = new URL("./", self.location.href).pathname;
+  const name = page && (url.pathname === root || url.pathname === root + "index.html") ? "./index.html" : url.origin + url.pathname;
   const save = (res) => {
-    if (res.ok && res.type === "basic") { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(page ? "./index.html" : req, copy)).catch(() => {}); }
+    if (res.ok && res.type === "basic") { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(name, copy)).catch(() => {}); }
     return res;
   };
-  const cached = () => caches.open(CACHE).then(async (c) => page ? (await c.match("./index.html")) || (await c.match("./")) : await c.match(req));
+  const cached = () => caches.open(CACHE).then(async (c) => (await c.match(name)) || (name === "./index.html" ? await c.match("./") : undefined));
   if (!page && STATIC.test(url.pathname)) {
     e.respondWith(cached().then((hit) => hit || fetch(req).then(save)));
     return;

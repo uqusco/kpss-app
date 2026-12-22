@@ -1270,16 +1270,19 @@ const store = {
   // anahtarları oku (parçalıysa parçaları da); okunamazsa null
   async readRaw(keys){
     const vals = await this.cloudGet(keys); if (!vals) return null;
-    const out = {}, chunked = {};
+    const out = {}, chunked = {}, seen = {};
     for (const k of keys) { const v = vals[k]; if (!v) continue; if (v.startsWith("__chunks:")) chunked[k] = +v.slice(9); else out[k] = v; }
     const parts = Object.entries(chunked).flatMap(([k, n]) => [...Array(n)].map((_, i) => `${k}_c${i}`));
     if (parts.length) {
       const pv = await this.cloudGet(parts); if (!pv) return null;
+      Object.assign(seen, pv);
       for (const [k, n] of Object.entries(chunked)) {
         const s = [...Array(n)].map((_, i) => pv[`${k}_c${i}`] || "").join("");
         try { JSON.parse(s); out[k] = s; } catch(e){}   // bozuk/yarım: yok say
       }
     }
+    // başka cihaz bir parçayı değiştirdiyse "ben zaten yazdım" bilgisi geçersiz: o parça yeniden yazılsın (yoksa parçalar karışır, kayıt bozulur)
+    for (const ck in this.lastW || {}) if (keys.includes(ck.replace(/_c\d+$/, "")) && this.lastW[ck] !== seen[ck]) delete this.lastW[ck];
     return out;
   },
   async writeSh(k, s){
