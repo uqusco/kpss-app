@@ -2310,7 +2310,40 @@ async function renderBuddyView(refresh){
     if (g !== B.gen) return;   // bu arada başka sekmeye geçildi; o sekme kendini çizdi
   }
   bSub.querySelector('[data-v="shop"]').textContent = B.me.free ? "🎁 Davet" : "💎 Hak";
+  bSub.style.display = B.me.adult === false ? "none" : "";
+  if (B.me.adult === false) return bAdultView();
   ({ browse: bBrowse, mine: bMineView, opened: bOpened, shop: bShop })[B.view]();
+}
+/* ---------- 18 yaş onayı ----------
+   Buddy 18 yaş ve üzeri içindir. Onay sunucuda saklanır (bir kez sorulur) ve sunucu da denetler; "küçüğüm" cevabı hiçbir yere kaydedilmez. */
+function bAdultView(){
+  const cards = Object.entries(B.me.cards || {}).filter(([, c]) => c && !c.hidden);
+  bBody.innerHTML = B.minor
+    ? `<div class="card bempty"><div class="e">🔒</div><h2>Buddy sana henüz açık değil</h2>
+      <p class="muted">Buddy, tanımadığın kişilerle fotoğraf ve kullanıcı adı paylaşılabilen bir bölüm. Güvenliğin için 18 yaşından küçüklere kapalı. Sayaç, puan, denemeler, konular ve koç sana açık. 💪</p>
+      ${cards.length ? `<p class="muted">Buddy kartın kimseye gösterilmiyor. İstersen silebilirsin.</p><button class="ghost" id="bMinorDel" style="color:var(--danger);margin-bottom:8px" onclick="bMinorDelete()">Buddy kartımı sil</button>` : ""}
+      <button onclick="closeBuddy();renderMode()">Çalışmaya dön</button>
+      <p class="muted" style="margin:12px 0 0;font-size:12px">Yanlışlıkla bastıysan uygulamayı kapatıp yeniden aç.</p></div>`
+    : `<div class="card bempty"><div class="e">🔞</div><h2>Buddy 18 yaş ve üzeri için</h2>
+      <p class="muted">Buddy'de tanımadığın kişilerle fotoğraf ve kullanıcı adı paylaşılabilir. Bu yüzden devam etmeden önce yaşını soruyoruz.${cards.length ? " Onaylayana kadar kartın kimseye gösterilmez." : ""}</p>
+      <div class="stack"><button id="bAdultYes" style="width:100%" onclick="bAdultYes()">18 yaşında ya da daha büyüğüm</button>
+      <button class="ghost" id="bAdultNo" style="width:100%" onclick="B.minor=true;haptic();bAdultView()">18 yaşından küçüğüm</button></div>
+      <p class="muted" style="margin:12px 0 0;font-size:12px">Onayın ve tarihi hesabında saklanır. Yaşını yanlış bildiren kişilerin kartı kaldırılabilir.</p></div>`;
+}
+async function bAdultYes(){
+  const b = document.getElementById("bAdultYes"); if (!b || b.disabled) return; b.disabled = true;
+  try { await bapi("adult", { adult: true }); B.me.adult = true; B.deck = []; hapticOk(); if (buddyOpen) renderBuddyView(true); }
+  catch(e){ say(e.message); }
+  finally { b.disabled = false; }
+}
+function bMinorDelete(){
+  ask("Buddy kartın silinsin mi? Bu geri alınamaz.", async () => {
+    try {
+      for (const [ex, c] of Object.entries(B.me.cards || {})) if (c && !c.hidden) { await bapi("card/delete", { exam: ex }); B.me.cards[ex] = null; }
+      B.form = null; hapticOk(); say("Buddy kartın silindi.");
+    } catch(e){ say(e.message); }
+    if (buddyOpen && B.me.adult === false) bAdultView();
+  });
 }
 const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? "⛔" : "⚠️"}</div><p>${esc(e.message)}</p>
   ${e.data?.banned || e.data?.hidden || e.status === 401 ? "" : e.data?.unpublished ? `<button onclick="bGo('mine')">Kartıma git</button>`
@@ -2321,7 +2354,7 @@ const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? 
    kişi kodu buraya yazar ve oturum anahtarı alınır. Kod uygulamaya hiç gelmez (başkasının gönderdiği linkle hesap ele geçirilemez). */
 const BL = { nonce: "", link: "", until: 0, busy: false, err: "", mode: "", em: null, opts: null };
 // Gizlilik Politikası kabulü: giriş düğmeleri ancak kutu işaretlenince çalışır; kabul edilen sürüm (tarih) sunucuda kayda geçer
-const CONSENT_VER = "2026-12-12";
+const CONSENT_VER = "2026-12-22";
 const bConsent = () => { try { return localStorage.getItem("consent_ver") === CONSENT_VER; } catch(e){ return false; } };
 function bConsentSet(on){
   try { on ? localStorage.setItem("consent_ver", CONSENT_VER) : localStorage.removeItem("consent_ver"); } catch(e){}
@@ -2530,7 +2563,7 @@ function bLoginResume(){
 }
 // hesap değişince (giriş / çıkış / oturum düştü) önceki hesabın ekran verileri temizlenir
 function bResetState(){
-  B.me = null; B.deck = []; B.deckExam = null; B.form = null; B.err = ""; B.view = "browse"; B.gen++; B.loading = false; B.busy = false;
+  B.me = null; B.deck = []; B.deckExam = null; B.form = null; B.err = ""; B.view = "browse"; B.gen++; B.loading = false; B.busy = false; B.minor = false;
   try { B.skippedIds.clear(); } catch(e){}
   lastPing = "";
 }
@@ -2605,6 +2638,7 @@ async function bBrowse(){
     try { r = await bapi("cards?exam=" + ex); }
     catch(e){
       B.loading = false; if (g !== B.gen) return;
+      if (e.data?.needAdult) { B.me.adult = false; return renderBuddyView(); }   // onay sunucuda yok (ör. hesap başka cihazda silindi)
       if (e.data?.prelaunch) { B.me.prelaunch = true; if (e.data.launchAt) B.me.launchAt = e.data.launchAt; return bLaunchView(); }   // açılmadan önce
       bBody.innerHTML = bErrorBox(e); return;
     }
@@ -2715,7 +2749,7 @@ async function bCopy(t, label = "Kullanıcı adı"){
 }
 function bReport(cid, fromModal){
   if (document.querySelector('.bov[data-kind="report"]')) return;   // çift dokunuşta ikinci bildirim penceresi açılmasın
-  const reasons = ["Uygunsuz fotoğraf", "Rahatsız edici davranış", "Sahte / yanıltıcı kart", "Telefon veya kişisel bilgi paylaşımı", "Diğer"];
+  const reasons = ["Uygunsuz fotoğraf", "18 yaşından küçük", "Rahatsız edici davranış", "Sahte / yanıltıcı kart", "Telefon veya kişisel bilgi paylaşımı", "Diğer"];
   const ov = document.createElement("div"); ov.className = "bov"; ov.dataset.kind = "report";
   ov.innerHTML = `<div class="box" style="padding:16px"><h2 style="margin:0 0 6px">⚑ Kartı bildir</h2>
     <p class="muted" style="margin:0 0 10px">Bildirimin yöneticiye iletilir. Bu kişiyle bir daha eşleşmezsin. ${B.me?.free ? "Kart açarken kullandığın hak geri verilmez." : "Hak iadesi yapılmaz."}</p>
@@ -2922,7 +2956,7 @@ async function bOpenRevealed(cid){
 
 /* ---------- Hak & Davet ---------- */
 const BUDDY_TERMS = [
-  "Buddy, aynı sınava hazırlananların birbirini bulmasını sağlayan bir çalışma arkadaşı servisidir. Tanışma/flört amaçlı kullanılamaz.",
+  "Buddy, aynı sınava hazırlananların birbirini bulmasını sağlayan bir çalışma arkadaşı servisidir. Tanışma/flört amaçlı kullanılamaz. Buddy 18 yaş ve üzeri içindir.",
   "Kart açma hakkı Telegram Yıldızı ile satın alınır. İlk alımda 1 hak, sonraki her alımda aynı fiyata 2 hak verilir. Haklar süresizdir.",
   "Bir kartı açtığında kart sahibinin fotoğrafı netleşir ve iletişim kullanıcı adı görünür; 1 hak düşer. Açılan kartlar 'Açtıklarım' bölümünde kalır.",
   "Hak iadesi yapılmaz. Hatalı/çift çekim gibi ödeme sorunlarında bota /paysupport yazarak ulaşabilirsin.",

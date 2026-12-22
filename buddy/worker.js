@@ -41,7 +41,7 @@ async function launchNotify(env) {
   try {
     let last = +((await env.DB.prepare("SELECT v FROM settings WHERE k = 'launch_sent'").first())?.v || 0);
     const rows = await env.DB.prepare(`SELECT DISTINCT c.user_id FROM cards c JOIN users u ON u.id = c.user_id
-      WHERE u.banned = 0 AND c.hidden = 0 AND c.published = 1 AND c.user_id > ?1 ORDER BY c.user_id LIMIT ?2`).bind(last, LAUNCH_BATCH).all();
+      WHERE u.banned = 0 AND u.adult_at IS NOT NULL AND c.hidden = 0 AND c.published = 1 AND c.user_id > ?1 ORDER BY c.user_id LIMIT ?2`).bind(last, LAUNCH_BATCH).all();
     for (const r of rows.results) {
       const res = await send(env, r.user_id, "🚀 <b>Buddy açıldı!</b>\nArtık kartlara bakıp çalışma arkadaşını bulabilirsin. 🎲 <b>Rastgele eşleş</b>'i de dene!",
         { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } });
@@ -279,8 +279,11 @@ const GENDER_SQL = (G, P) => `(u.gpref = 'all' OR u.gpref = ${G}) AND (${P} = 'a
 const OWNER_OK = (G) => `(u.gpref = 'all' OR u.gpref = ${G})`;   // sadece kart sahibinin tercihi
 // "Açtıklarım": kart sahibi kartı yayından kaldırdıysa, engellendiyse, birini bildirdiyse ya da tercihini
 // değiştirip bakanı artık kabul etmiyorsa önceden açanlar da güncel bilgilerini göremez (?1 = bakan, ?3 = bakanın cinsiyeti)
-const REVEALED_OK = `c.hidden = 0 AND c.published = 1 AND u.banned = 0 AND ${OWNER_OK("?3")}
+const REVEALED_OK = `c.hidden = 0 AND c.published = 1 AND u.banned = 0 AND u.adult_at IS NOT NULL AND ${OWNER_OK("?3")}
   AND c.user_id NOT IN (SELECT b FROM blocks WHERE a = ?1) AND c.user_id NOT IN (SELECT a FROM blocks WHERE b = ?1)`;
+// Buddy 18 yaş ve üzeri içindir: beyan (users.adult_at) yoksa kart oluşturulamaz, kartlara bakılamaz ve kişinin kartı kimseye görünmez.
+// Kendi kartını yayından kaldırmak, silmek ve bildirmek beyansız da serbesttir.
+const ADULT_ONLY = new Set(["card", "cards", "random", "reveal", "revealed", "card/publish", "invoice"]);
 // kendi kartı kaldırılmış ya da yayında değilse başkalarının kartlarına bakamaz (görünmeden bakmak olmasın)
 const ownInactive = (mine) => mine.hidden ? err("Kartın yönetici tarafından kaldırıldığı için kartlara bakamazsın.", 403, { hidden: true })
   : !mine.published ? err("Kartlara bakmak için kartının yayında olması gerekir. Kartım bölümünden tekrar yayınla.", 409, { unpublished: true }) : null;
@@ -599,6 +602,15 @@ async function api(req, env, url, ctx) {
   if (preLaunch(env, now) && (path === "cards" || path === "random" || path === "reveal"))
     return err(`Buddy ${launchText(env)} tarihinde açılıyor. Şimdilik kartını oluştur, açılınca haber vereceğiz! 🚀`, 403, { prelaunch: true, launchAt: launchAt(env) });
 
+  // "18 yaşında ya da daha büyüğüm" beyanı: bir kez kaydedilir. "Hayır" cevabı sunucuya gönderilmez, saklanmaz
+  if (path === "adult" && method === "POST") {
+    if (body.adult !== true) return err("Geçersiz istek.");
+    await env.DB.prepare("UPDATE users SET adult_at = COALESCE(adult_at, ?1) WHERE id = ?2").bind(now, uid).run();
+    return json({ ok: true, adult: true });
+  }
+  if (!user.adult_at && ADULT_ONLY.has(path) && !(path === "card/publish" && !body.published))
+    return err("Buddy 18 yaş ve üzeri içindir. Uygulamayı kapatıp yeniden aç, Buddy'de yaşını onayla.", 403, { needAdult: true });
+
   if (path === "me" && method === "GET") {
     const cards = await env.DB.prepare("SELECT * FROM cards WHERE user_id = ?").bind(uid).all();
     const pending = await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE ref_by = ? AND ref_ok = 0 AND first_seen > ?").bind(uid, now - REF_WINDOW).first();
@@ -610,17 +622,17 @@ async function api(req, env, url, ctx) {
     return json({
       credits: user.credits, purchases: user.purchases, nextPack: packCredits(user), price: +env.STAR_PRICE || 250, priceNote: env.PRICE_NOTE || "",
       free: isFree(env), freeDaily: freeDaily(env), freeLeft: isFree(env) ? Math.max(0, freeDaily(env) - await freeUsedToday(env, uid)) : 0,
-      termsAccepted: !!user.terms_at,
+      termsAccepted: !!user.terms_at, adult: !!user.adult_at,
       loc: user.loc ? { il: user.loc.split("|")[0], ilce: user.loc.split("|")[1] } : null,   // kişinin KENDİ konumu (yeni kart formu için)
       gender: user.gender || null, gpref: user.gpref || "all",
       prelaunch: preLaunch(env, now), launchAt: launchAt(env) || null,
       // lansman dönemi için: sınav başına kaç kart oluşturuldu (sadece sayı, kimin olduğu değil)
-      cardCounts: !preLaunch(env, now) ? {} : Object.fromEntries((await env.DB.prepare("SELECT exam, COUNT(*) n FROM cards WHERE published = 1 AND hidden = 0 GROUP BY exam").all())
+      cardCounts: !preLaunch(env, now) ? {} : Object.fromEntries((await env.DB.prepare("SELECT c.exam, COUNT(*) n FROM cards c JOIN users u ON u.id = c.user_id WHERE c.published = 1 AND c.hidden = 0 AND u.adult_at IS NOT NULL GROUP BY c.exam").all())
         .results.map(r => [r.exam, r.n])),
       invite: { code: user.ref_code, link: `${env.APP_LINK}?startapp=r_${user.ref_code}`, valid: user.ref_count, pending: pending.n,
         perCredit: REF_PER_CREDIT, rewarded: user.ref_rewarded },
       cards: byExam,
-      revealed: revealed.results.map(r => ({ ...publicCard(r), contact: r.contact, at: r.rat })),
+      revealed: !user.adult_at ? [] : revealed.results.map(r => ({ ...publicCard(r), contact: r.contact, at: r.rat })),
     });
   }
 
@@ -679,7 +691,7 @@ async function api(req, env, url, ctx) {
     const rows = await env.DB.prepare(`
       SELECT ${LIST_COLS} FROM cards c
       JOIN users u ON u.id = c.user_id
-      WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND c.user_id <> ?2
+      WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND u.adult_at IS NOT NULL AND c.user_id <> ?2
         AND c.cid NOT IN (SELECT cid FROM reveals WHERE viewer = ?2)
         AND c.cid NOT IN (SELECT cid FROM skips WHERE viewer = ?2 AND at > ?3)
         AND c.user_id NOT IN (SELECT b FROM blocks WHERE a = ?2)
@@ -700,7 +712,7 @@ async function api(req, env, url, ctx) {
     const inactive = ownInactive(mine); if (inactive) return inactive;
     const row = await env.DB.prepare(`
       SELECT c.cid FROM cards c JOIN users u ON u.id = c.user_id
-      WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND c.user_id <> ?2
+      WHERE c.exam = ?1 AND c.published = 1 AND c.hidden = 0 AND u.banned = 0 AND u.adult_at IS NOT NULL AND c.user_id <> ?2
         AND c.cid NOT IN (SELECT cid FROM reveals WHERE viewer = ?2)
         AND c.cid NOT IN (SELECT cid FROM skips WHERE viewer = ?2 AND at > ?3)
         AND c.user_id NOT IN (SELECT b FROM blocks WHERE a = ?2)
@@ -728,7 +740,7 @@ async function api(req, env, url, ctx) {
   if (path === "reveal" && method === "POST") {
     // cinsiyet tercihi açarken de geçerli: listede görünmeyen kart kimliği bilinerek açılamaz (önceden açılmışsa tekrar görülebilir)
     const card = await env.DB.prepare(`SELECT c.* FROM cards c JOIN users u ON u.id = c.user_id
-      WHERE c.cid = ?1 AND c.hidden = 0 AND c.published = 1 AND u.banned = 0
+      WHERE c.cid = ?1 AND c.hidden = 0 AND c.published = 1 AND u.banned = 0 AND u.adult_at IS NOT NULL
         AND (${GENDER_SQL("?2", "?3")} OR (${OWNER_OK("?2")} AND EXISTS (SELECT 1 FROM reveals WHERE viewer = ?4 AND cid = c.cid)))`)
       .bind(body.cid || "", user.gender || null, user.gpref || "all", uid).first();
     if (!card) return err("Bu kart artık yayında değil.", 404);
@@ -828,6 +840,8 @@ async function api(req, env, url, ctx) {
   if (path === "ping" && method === "POST") {
     // dakika iddiası, kişinin o gün uygulamada ilk görülmesinden bu yana GERÇEKTEN geçen süreyle sınırlanır:
     // "1440 dk çalıştım" ya da iki gün açıp kapatarak sahte davet doldurulamaz
+    // Buddy'yi kullanamayan (18 yaş onayı yok) ve davetle de gelmemiş kişinin dakikası hiç kaydedilmez
+    if (!user.adult_at && !user.ref_by) return json({ ok: true, skipped: true });
     const claimed = Math.max(0, Math.min(1440, Math.floor(+body.minutes || 0)));
     const day = trDay();
     await env.DB.prepare(`INSERT INTO activity (user_id, day, minutes, first_at) VALUES (?1, ?2, 0, ?4)
@@ -906,7 +920,7 @@ async function deleteAccount(env, uid) {
     env.DB.prepare("UPDATE users SET ref_by = NULL WHERE ref_by = ?").bind(uid),
     ...(u?.ref_by ? [env.DB.prepare("INSERT OR IGNORE INTO gone (h, at) VALUES (?, ?)").bind(await goneHash(env, uid), Date.now())] : []),
     u?.banned ? env.DB.prepare(`UPDATE users SET first_seen = 0, credits = 0, purchases = 0, ref_by = NULL, ref_ok = 0, ref_count = 0, ref_rewarded = 0, ref_code = NULL,
-        terms_at = NULL, loc = NULL, loc_at = NULL, gender = NULL, gpref = 'all', notified_at = NULL WHERE id = ?`).bind(uid)
+        terms_at = NULL, loc = NULL, loc_at = NULL, gender = NULL, gpref = 'all', notified_at = NULL, adult_at = NULL WHERE id = ?`).bind(uid)
       : env.DB.prepare("DELETE FROM users WHERE id = ?").bind(uid),
   ]);
 }
@@ -967,9 +981,10 @@ async function adminCmd(env, c, rest, arg, to) {
       const rows = await env.DB.prepare("SELECT * FROM payments ORDER BY at DESC LIMIT 15").all();
       await send(env, to, rows.results.length ? rows.results.map(p => `${new Date(p.at).toISOString().slice(0, 10)} · ${p.user_id} · ${p.stars}⭐ · ${p.credits} hak${p.refunded ? " (iade)" : ""}\n<code>${escH(p.charge_id)}</code>`).join("\n\n") : "Henüz ödeme yok.");
   } else if (c === "/istatistik") {
-      const s = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM cards WHERE published=1 AND hidden=0) cards,
+      const s = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM cards c JOIN users u ON u.id = c.user_id WHERE c.published=1 AND c.hidden=0 AND u.adult_at IS NOT NULL) cards,
+        (SELECT COUNT(*) FROM cards c JOIN users u ON u.id = c.user_id WHERE c.published=1 AND c.hidden=0 AND u.adult_at IS NULL) wait,
         (SELECT COUNT(*) FROM reveals) reveals, (SELECT COUNT(*) FROM payments WHERE refunded=0) pays, (SELECT COALESCE(SUM(stars),0) FROM payments WHERE refunded=0) stars`).first();
-      await send(env, to, `📊 Kullanıcı: ${s.users}\nYayındaki kart: ${s.cards}\nAçılan kart: ${s.reveals}\nÖdeme: ${s.pays} (${s.stars}⭐)`);
+      await send(env, to, `📊 Kullanıcı: ${s.users}\nYayındaki kart: ${s.cards}${s.wait ? ` (+${s.wait} kart 18 yaş onayı bekliyor)` : ""}\nAçılan kart: ${s.reveals}\nÖdeme: ${s.pays} (${s.stars}⭐)`);
   }
 }
 
@@ -995,7 +1010,7 @@ async function showLoginCode(env, cq, code) {
 /* ---------------- Telegram güncellemeleri (webhook) ---------------- */
 const TERMS = `<b>KPSS & YKS Asistanı — Buddy Kullanım Koşulları</b>
 
-1. Buddy, aynı sınava hazırlananların birbirini bulmasını sağlayan bir çalışma arkadaşı servisidir. Tanışma/flört amaçlı kullanılamaz.
+1. Buddy, aynı sınava hazırlananların birbirini bulmasını sağlayan bir çalışma arkadaşı servisidir. Tanışma/flört amaçlı kullanılamaz. Buddy 18 yaş ve üzeri içindir.
 2. Kart açma hakkı Telegram Yıldızı ile satın alınır. İlk alımda 1 hak, sonraki her alımda aynı fiyata 2 hak verilir. Haklar süresizdir.
 3. Bir kartı açtığında kart sahibinin fotoğrafı netleşir ve iletişim kullanıcı adı görünür; 1 hak düşer. Açılan kartlar "Açtıklarım" bölümünde kalır.
 4. Hak iadesi yapılmaz. Hatalı/çift çekim gibi ödeme sorunlarında /paysupport yazarak bize ulaşabilirsin.
