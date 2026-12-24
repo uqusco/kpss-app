@@ -9,18 +9,21 @@
 <title>KPSS & YKS Asistanı · LGS, YKS, DGS, KPSS, AGS</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
+/* form rengi ilk çizimden önce belli olsun (son seçilen sınav) */
+try { document.documentElement.dataset.exam = JSON.parse(localStorage.getItem("kpss_mode") || '"kpss"'); } catch(e){}
 /* Telegram dışında (Play Store / tarayıcı) açılınca: uygulama bilgisi (manifest) ve ikonlar. Telegram içinde hiçbir şey eklenmez. */
 if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) {
   [["manifest", "manifest.json"], ["icon", "icon-192.png"], ["apple-touch-icon", "icon-192.png"]].forEach(([r, h]) => {
     const l = document.createElement("link"); l.rel = r; l.href = h; document.head.appendChild(l);
   });
-  const m = document.createElement("meta"); m.name = "theme-color"; m.content = "#4F46E5"; document.head.appendChild(m);
+  const m = document.createElement("meta"); m.name = "theme-color"; m.content = "#0A0B1C"; document.head.appendChild(m);
   // görünüm: Ayarlar'daki seçime göre (Otomatik = telefonun ayarı)
   let dq = null; try { dq = matchMedia("(prefers-color-scheme: dark)"); } catch(e){}
   window.ntTheme = () => {
-    let pref = "auto"; try { pref = localStorage.getItem("theme_pref") || "auto"; } catch(e){}
-    const dark = pref === "dark" || (pref !== "light" && !!(dq && dq.matches)), r = document.documentElement;
+    let pref = "dark"; try { pref = localStorage.getItem("theme_pref") || "dark"; } catch(e){}   // seçilmediyse Gece (koyu)
+    const dark = pref === "auto" ? !!(dq && dq.matches) : pref !== "light", r = document.documentElement;
     r.classList.toggle("lite", !dark); r.classList.toggle("dk", dark); r.style.colorScheme = dark ? "dark" : "light";
+    if (window.paintChrome) window.paintChrome();
   };
   window.ntTheme(); try { dq && dq.addEventListener && dq.addEventListener("change", window.ntTheme); } catch(e){}
 }
@@ -31,291 +34,374 @@ if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) {
   unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:"Jakarta";font-style:normal;font-display:swap;font-weight:200 800;src:url(fonts/jakarta-latin.woff2) format("woff2");
   unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+/* ---------- GECE: koyu lacivert zemin, buzlu cam kartlar, turkuaz → mor geçiş ---------- */
 :root{
-  --bg: var(--tg-theme-bg-color, #ffffff);
-  --bg2: var(--tg-theme-secondary-bg-color, #f2f3f5);
-  --text: var(--tg-theme-text-color, #111418);
-  --hint: var(--tg-theme-hint-color, #676c75);   /* bg2 üzerinde ~4.75:1 */
-  --accent: var(--tg-theme-button-color, #2481cc);
-  --accent-text: var(--tg-theme-button-text-color, #ffffff);
-  --link: var(--tg-theme-link-color, #2481cc);
-  --danger: #c4262e; --ok: #18794e; --warn: #f5a524;
-  --radius: 22px;
-  --shadow: 0 1px 2px rgba(0,0,0,.10);
-  --navshadow: 0 6px 24px rgba(0,0,0,.35);
-  color-scheme: light dark;   /* tarih seçici, açılır listeler temaya uysun */
-}
-@media (prefers-color-scheme: dark){
-  :root:not(.tg){ --bg:#17191c; --bg2:#222529; --text:#eceef0; --hint:#8b9098; --accent:#818CF8; --accent-text:#0F172A; --link:#A5B4FC; }
-}
-/* koyu görünüm (Ayarlar'dan seçilince ya da telefon koyu temadaysa) */
-:root.dk{ --bg:#17191c; --bg2:#222529; --text:#eceef0; --hint:#8b9098; --accent:#818CF8; --accent-text:#0F172A; --link:#A5B4FC; color-scheme: dark; }
-/* açık tema (Telegram'ın açık teması dahil): ferah, sade tasarım */
-:root.lite{ --bg:#ffffff; --bg2:#F4F5FB; --text:#0F172A; --hint:#5A6478; --accent:#4F46E5; --accent-text:#ffffff; --link:#4338CA;
-  --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 18px rgba(15,23,42,.04); --navshadow: 0 6px 24px rgba(15,23,42,.12); color-scheme: light; }
+  --page:#0A0B1C; --bg:#1A1B33; --glass:rgba(255,255,255,.07); --bg2:#262845; --band:rgba(255,255,255,.08); --line:rgba(255,255,255,.15);
+  --text:#F2F3FF; --hint:#ABB0D2; --accent:#7DF5E6; --accent-text:#0A0B1C; --link:#8FE4FF; --danger:#FF8F9A; --ok:#6BE8A8; --warn:#FFC48A;
+  --grad:linear-gradient(100deg,#4FE3D6,#7C9BFF 55%,#C77DFF); --ongrad:#0A0B1C; --sel:linear-gradient(140deg,#24707F,#4549B8 55%,#7D38B2); --onsel:#fff;
+  --g1:#5EF0E0; --g2:#6AA2FF; --g3:#C77DFF; --glow:0 8px 28px rgba(124,123,255,.32); --navbg:#1A1B36; --shadow:none;
+  --aura:radial-gradient(420px 340px at 88% 2%,rgba(91,61,240,.45),transparent 70%),radial-gradient(380px 340px at -4% 36%,rgba(15,163,177,.30),transparent 70%),radial-gradient(440px 340px at 92% 96%,rgba(178,59,212,.36),transparent 70%);
+  color-scheme:dark}
+/* açık görünüm (yalnız Ayarlar'dan seçilirse): aynı düzen, gündüz renkleri */
+:root.lite{
+  --page:#F1F2FD; --bg:#FFFFFF; --glass:#FFFFFF; --bg2:#ECEDFA; --band:#ECEDFA; --line:#D5D8F0;
+  --text:#14152E; --hint:#555A7C; --accent:#4A3FD0; --accent-text:#fff; --link:#4338CA; --danger:#C02638; --ok:#14724A; --warn:#9A4A00;
+  --grad:linear-gradient(100deg,#0B7285,#3F51D9 55%,#8A35C9); --ongrad:#fff; --g1:#0FA3B1; --g2:#4C6FFF; --g3:#A347E0; --glow:0 8px 24px rgba(76,80,220,.24); --navbg:#FFFFFF; --shadow:0 4px 18px rgba(40,44,110,.07);
+  --aura:radial-gradient(420px 340px at 88% 2%,rgba(124,109,255,.28),transparent 70%),radial-gradient(380px 340px at -4% 36%,rgba(15,163,177,.18),transparent 70%),radial-gradient(440px 340px at 92% 96%,rgba(199,125,255,.24),transparent 70%);
+  color-scheme:light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-/* uygulama gibi: iki parmakla yakınlaştırma ve çift dokunuşla büyütme yok (iOS viewport ayarını yok saydığı için burada da kapatılır).
-   Yazıyı büyütmek isteyen telefonun yazı boyutu ayarını kullanır. */
+/* uygulama gibi: iki parmakla yakınlaştırma ve çift dokunuşla büyütme yok. Yazıyı büyütmek isteyen telefonun yazı boyutu ayarını kullanır. */
 html,body{touch-action:pan-x pan-y}
-html,body{margin:0;background:var(--bg2);color:var(--text);font:15px/1.45 "Jakarta",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-body{padding-bottom:calc(100px + env(safe-area-inset-bottom));overflow-x:hidden}
-header{position:relative;padding:18px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left))}
-header h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.25}
-/* başlık + ayarlar düğmesi yan yana: düğme yazıların üstüne binmez, yazı yanında alt satıra geçer */
-.htop{display:flex;align-items:center;gap:12px}
+html{background:var(--page)}
+html,body{margin:0;color:var(--text);font:15px/1.45 "Jakarta",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(112px + env(safe-area-inset-bottom));overflow-x:hidden;min-height:100vh}
+body::before,#gate::before,#ob::before{content:"";position:fixed;top:0;right:0;bottom:0;left:0;z-index:-1;background:var(--aura),var(--page);pointer-events:none}
+.ic{width:20px;height:20px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2.5px solid var(--accent);outline-offset:2px}
+
+/* ---------- üst satır ---------- */
+header{position:relative;z-index:30;max-width:644px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left))}
+:root.tg header{padding-top:14px}
+.htop{display:flex;align-items:center;gap:10px}
 .htxt{flex:1;min-width:0;overflow-wrap:anywhere}
-#setBtn{flex:none;width:44px;height:44px;border-radius:50%;padding:0;font-size:20px;background:var(--bg);color:var(--text);line-height:44px;box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center}
+header h1{margin:0;font-size:30px;font-weight:800;letter-spacing:-.035em;line-height:1.15}
+body.home #appTitle{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#setBtn{flex:none;width:46px;height:46px;border-radius:50%;padding:0;background:var(--band);color:var(--text);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
 #setBtn svg{width:22px;height:22px}
-#setBtn.on{background:var(--accent);color:var(--accent-text)}
-#setView{padding:4px 12px 24px}
-#setView .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid rgba(128,128,128,.18);cursor:pointer;color:var(--text);text-decoration:none}
-#setView .srow:last-child{border-bottom:0}
-#setView .srow span:last-child{color:var(--hint)}
-#setView .danger{background:transparent;color:var(--danger);border:1.5px solid var(--danger);width:100%}
-/* Telegram dışı: açılışta giriş ekranı (uygulamanın üstünü tamamen kapatır) */
-#gate{position:fixed;top:0;right:0;bottom:0;left:0;z-index:70;background:var(--bg2);overflow:auto;
-  padding:calc(24px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))}
-#gate .gbox{max-width:440px;margin:0 auto}
-#gate .glogo{width:88px;height:88px;border-radius:22px;display:block;margin:8px auto 12px}
-#gate h1{text-align:center;font-size:22px;margin:0 0 4px}
-#gate .gsub{text-align:center;color:var(--hint);margin:0 0 18px}
-#gate .consent{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:var(--text);margin:0 0 14px;padding:12px;border-radius:14px;background:var(--bg2);cursor:pointer;line-height:1.45}
-#gate .consent input{width:22px;height:22px;min-height:0;flex:none;margin:0;accent-color:var(--accent)}
-#gate .consent a{color:var(--link);font-weight:600}
-#gate .consent.need{outline:2px solid var(--danger)}
-#gate button:disabled{opacity:.45;cursor:not-allowed}
-#gate .or{display:flex;align-items:center;gap:10px;color:var(--hint);font-size:12px;margin:14px 0}
-#gate .or::before,#gate .or::after{content:"";flex:1;height:1px;background:rgba(128,128,128,.25)}
-#gate .gbtn{width:100%;background:#fff;color:#1F1F1F;border:1px solid #747775;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
-#gate .gbtn svg{width:18px;height:18px;flex:none}
-#gate .stack2>*+*{margin-top:10px}
-body.gated{overflow:hidden}
-.bov[data-doc]{z-index:80}   /* giriş ekranının da üstünde açılsın */
-.docbox{padding:16px 16px 8px;font-size:14px;line-height:1.55}
-.docbox h1{font-size:19px;margin:0 0 4px}.docbox h2{font-size:16px;margin:16px 0 4px}.docbox ul,.docbox ol{padding-left:20px}
-.docbox .tarih{color:var(--hint);font-size:12px;margin:0 0 10px}.docbox .alt{display:none}
-.docbox code{background:var(--bg2);padding:1px 4px;border-radius:4px}
-header p{margin:4px 0 0;color:var(--hint);font-size:13.5px}
-main{padding:8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left))}
-.card{background:var(--bg);border-radius:var(--radius);padding:16px;margin:12px 0;box-shadow:var(--shadow)}
-.card h2{margin:0 0 12px;font-size:16px;font-weight:700;letter-spacing:-.01em}
-.muted{color:var(--hint);font-size:13px}
+#setBtn.on{background:var(--text);color:var(--page)}
+#hStreak{flex:none;display:flex;align-items:center;gap:5px;min-height:46px;padding:0 14px;border-radius:99px;background:var(--band);border:1px solid var(--line);color:var(--warn);font-size:14px}
+#hStreak .ic{width:18px;height:18px;fill:currentColor;stroke:none}
+#modeSeg{display:block}
+.exdd{position:relative;display:inline-block}
+#examPick{background:none;color:var(--text);padding:0;min-height:46px;font-size:30px;font-weight:800;letter-spacing:-.035em}
+body.sub .htxt{display:flex;align-items:center;justify-content:space-between;gap:10px}
+body.sub #examPick{font-size:15px;letter-spacing:0;padding:0 16px;border-radius:99px;background:var(--band);border:1px solid var(--line)}
+body.set #modeSeg,body.sub #hStreak,body.set #hStreak{display:none}
+.exmenu{display:none;position:absolute;top:calc(100% + 6px);left:0;min-width:190px;z-index:60;background:var(--navbg);border:1px solid var(--line);border-radius:22px;padding:8px;box-shadow:0 16px 48px rgba(0,0,0,.4)}
+body.sub .exmenu{left:auto;right:0}
+.exmenu.open{display:block}
+.exmenu button{display:block;width:100%;text-align:left;padding:11px 14px;white-space:nowrap;background:none;color:var(--text);border-radius:14px;font-size:16px}
+.exmenu button.on{background:var(--grad);color:var(--ongrad)}
+
+/* ---------- genel parçalar ---------- */
+main,#setView,#buddyView{max-width:644px;margin:0 auto;padding:4px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left))}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+.card h2{margin:0 0 12px;font-size:19px;font-weight:800;letter-spacing:-.025em;line-height:1.25}
+.muted{color:var(--hint);font-size:13.5px}
 .row{display:flex;gap:8px;align-items:center}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
-label{font-size:12px;color:var(--hint);display:block;margin-bottom:3px}
-input,select{width:100%;padding:10px 12px;border-radius:14px;font-family:inherit;border:1px solid rgba(128,128,128,.35);background:var(--bg2);color:var(--text);font-size:16px;min-height:44px}
-input[type=checkbox],input[type=radio]{min-height:0}
-button{border:0;border-radius:14px;padding:11px 14px;font-family:inherit;font-size:15px;font-weight:700;background:var(--accent);color:var(--accent-text);cursor:pointer;min-height:44px}   /* parmakla rahat basılsın */
-button.ghost{background:var(--bg2);color:var(--text)}
-button.small{padding:6px 10px;font-size:13px;white-space:nowrap;min-height:44px;min-width:44px}
-button.addmin{flex:1 1 0;min-width:0;padding:8px 2px;font-size:min(13px,3.6vw)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;text-align:center}
+.stack>*+*{margin-top:10px}
+label{font-size:13px;color:var(--hint);display:block;margin-bottom:4px}
+input,select{width:100%;padding:10px 14px;border-radius:16px;font-family:inherit;border:1px solid var(--line);background:var(--bg2);color:var(--text);font-size:16px;min-height:46px}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input::placeholder{color:var(--hint);opacity:1}
+option{background:var(--bg);color:var(--text)}
+input[type=checkbox],input[type=radio]{min-height:0;accent-color:var(--accent)}
+/* yuvarlak işaret kutusu */
+.plan input[type=checkbox],.topic input[type=checkbox],.ytv input[type=checkbox],#gate .consent input,.check input[type=checkbox]{-webkit-appearance:none;appearance:none;width:26px;height:26px;padding:0;margin:0;flex:none;border-radius:50%;border:2px solid var(--hint);background:transparent;display:grid;place-items:center;cursor:pointer}
+.check input[type=checkbox],#gate .consent input{border-radius:9px}
+.plan input:checked,.topic input:checked,.ytv input:checked,#gate .consent input:checked,.check input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
+.plan input:checked::after,.topic input:checked::after,.ytv input:checked::after,#gate .consent input:checked::after,.check input[type=checkbox]:checked::after{content:"";width:6px;height:11px;border:solid var(--accent-text);border-width:0 2.5px 2.5px 0;transform:translateY(-1.5px) rotate(45deg)}
+button{border:0;border-radius:99px;padding:11px 16px;font-family:inherit;font-size:15.5px;font-weight:700;background:var(--grad);color:var(--ongrad);cursor:pointer;min-height:46px}   /* parmakla rahat basılsın */
+button.ghost{background:var(--band);color:var(--text);border:1px solid var(--line)}
+button.small{padding:6px 14px;font-size:13.5px;white-space:nowrap;min-height:44px;min-width:44px}
+button.addmin{flex:1 1 0;min-width:0;padding:8px 2px;font-size:min(13.5px,3.6vw)}
+button.ibtn{padding:0;width:44px;display:grid;place-items:center}.ibtn svg{width:19px;height:19px}
 button:active{opacity:.8}
-.big{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.grid4 .big{font-size:min(34px,8.5vw)}   /* 4 haneli gün sayısı dar ekrana sığsın */
-.unit{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px}
-.pill{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--bg2);font-size:12px;color:var(--hint)}
-.result .big{font-size:min(34px,7.5vw)}   /* dar ekranda net ve puan birbirine girmesin */
-.result{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:4px 12px;padding:14px;border-radius:18px;background:var(--bg2);background:color-mix(in srgb,var(--accent) 12%,var(--bg))}
-.bar{height:8px;border-radius:99px;background:var(--bg2);overflow:hidden}
-.bar>i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
-/* alt menü: yüzen, yuvarlak köşeli beyaz çubuk */
-nav{position:fixed;z-index:20;bottom:calc(12px + env(safe-area-inset-bottom));left:max(12px, env(safe-area-inset-left));right:max(12px, env(safe-area-inset-right));max-width:560px;margin:0 auto;display:flex;gap:2px;background:var(--bg);border-radius:24px;padding:6px;box-shadow:var(--navshadow);border:1px solid rgba(128,128,128,.12)}
-nav button{flex:1;min-width:0;background:none;color:var(--hint);padding:7px 0 6px;border-radius:18px;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px}
-nav button svg{width:22px;height:22px;display:block}
-body.kb nav{display:none}   /* klavye açık: alt menü yazı kutusunu kapatmasın */
-.buddyhead{display:flex;gap:10px;align-items:flex-start}
-.buddyav{font-size:40px;line-height:1;flex:none}
-.bubble{background:var(--bg2);border-radius:4px 16px 16px 16px;padding:10px 12px;font-size:14px;flex:1;min-width:0;overflow-wrap:anywhere}
-.statbox{background:var(--bg2);border-radius:12px;padding:10px 4px}
-.plan{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:8px 0;font-size:14px;border-bottom:1px solid rgba(128,128,128,.12)}
-.plan:last-child{border-bottom:0}
-.plan input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
-.plan.done .t{text-decoration:line-through;color:var(--hint)}
-.plan .sub{display:block;font-size:12px;color:var(--hint)}
-.plan .t{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word}
-.plan .ptick{display:flex;align-items:center;gap:10px;flex:1;min-width:0;margin:0;font-size:14px;color:var(--text);cursor:pointer;padding:4px 0}
-/* butonlar yanda yer kalmazsa görevin ALTINA geçer (görev adı dar sütuna sıkışmasın) */
-.plan .ptick,.plan>.t{flex:1 1 170px}
-.plan .pbtns{display:flex;gap:4px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
-.plan .pbtns button{padding:5px 8px;font-size:12px}
-.plan .pdot{width:20px;text-align:center;flex:none;color:var(--hint)}
-.plan.moved .t{color:var(--hint)}
-.daystrip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:8px}
-.daystrip button{background:var(--bg2);color:var(--text);padding:6px 0;border-radius:10px;display:flex;flex-direction:column;align-items:center;gap:1px;font-weight:500;font-size:11px;min-width:0;overflow:hidden}
-.daystrip button span{font-size:min(11px,3vw);white-space:nowrap}
-.weeknav{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.weeknav b{font-size:13px;font-weight:600}
-.daystrip button small{font-size:10px;color:var(--hint)}
-.daystrip button b{font-size:12px;min-height:16px}
-.daystrip button.today span{color:var(--accent);font-weight:700}
-.daystrip button.on{background:var(--accent);color:var(--accent-text)}
-.daystrip button.on span,.daystrip button.on small{color:var(--accent-text)}
-.wkbtn{min-width:44px;min-height:44px;padding:0 10px;font-size:18px;line-height:1}
-.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:120px;position:relative}
-.week .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px;position:relative;z-index:1}
-.week .b{width:70%;border-radius:6px 6px 2px 2px;background:var(--accent);opacity:.4;min-height:3px}
-.week .b.hit{opacity:1}
-.week .d{font-size:11px;color:var(--hint)}
-.week .goal{position:absolute;left:0;right:0;border-top:1.5px dashed var(--warn)}
-.tip{padding:6px 0;font-size:14px}
+button:disabled{opacity:.45}
+.cta{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:56px;font-size:16.5px;font-weight:800;box-shadow:var(--glow)}
+.cta .ic{width:18px;height:18px;fill:currentColor}
+.big{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.035em;line-height:1.15}
+.grid4 .big{font-size:min(34px,8.5vw)}
+.unit{font-size:13px;color:var(--hint)}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;background:var(--band);font-size:12.5px;font-weight:600;color:var(--hint)}
+.bar{height:9px;border-radius:99px;background:var(--band);overflow:hidden}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--g1),var(--g2) 60%,var(--g3));border-radius:99px;transition:width .3s}
+.seg{display:flex;background:var(--band);border-radius:99px;padding:5px;gap:4px}
+.seg button{flex:1;min-width:0;background:none;color:var(--hint);font-weight:700;padding:8px 6px;font-size:14px;min-height:44px}
+.seg button.on{background:var(--grad);color:var(--ongrad)}
+.subseg{margin-top:12px}.subseg[hidden]{display:none}
+.tab{display:none}.tab.active{display:block}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:8px 4px;text-align:left;border-bottom:1px solid var(--line)}
+th{color:var(--hint);font-weight:500}
 tr.hassub td{border-bottom:0;padding-bottom:2px}
 tr.subrow td{padding-top:0}
-.chip{display:inline-block;background:var(--bg2);border-radius:99px;padding:2px 8px;margin:2px 4px 2px 0;font-size:12px;color:var(--hint)}
-.chip b{color:var(--text);font-weight:600}
 td.attname{overflow-wrap:anywhere;word-break:break-word;max-width:40vw}
-.grouphead{font-weight:700;font-size:15px;padding-top:8px;border-top:1px solid rgba(128,128,128,.20)}
-.grouphead:first-child{border-top:0;padding-top:0}
-nav button.active{color:var(--accent);background:var(--bg2);background:color-mix(in srgb,var(--accent) 10%,var(--bg))}
-:root.lite nav button.active{color:#4338CA}
-.tab{display:none}.tab.active{display:block}
-details{border-top:1px solid rgba(128,128,128,.15);padding:10px 0}
+.chip{display:inline-block;background:var(--band);border-radius:99px;padding:3px 9px;margin:2px 4px 2px 0;font-size:12.5px;color:var(--hint)}
+.chip b{color:var(--text);font-weight:600}
+.check{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--text);margin:0;min-height:44px}
+
+/* ---------- alt menü ---------- */
+nav{position:fixed;z-index:20;bottom:calc(14px + env(safe-area-inset-bottom));left:max(14px, env(safe-area-inset-left));right:max(14px, env(safe-area-inset-right));max-width:560px;margin:0 auto;display:flex;gap:2px;background:var(--navbg);border-radius:30px;padding:7px;border:1px solid var(--line);box-shadow:0 10px 36px rgba(0,0,0,.28)}
+nav button{flex:1;min-width:0;background:none;color:var(--hint);padding:8px 0 7px;border-radius:24px;font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px}
+nav button svg{width:23px;height:23px;display:block}
+nav button.active{color:var(--accent);background:var(--band)}
+body.kb nav{display:none}   /* klavye açık: alt menü yazı kutusunu kapatmasın */
+
+/* ---------- Bugün ---------- */
+.hero{text-align:center;padding:6px 0 0}
+.herotop{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left}
+.herotop h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.herotop p{margin:0}
+.dial{position:relative;width:min(272px,72vw);margin:16px auto 10px}
+.dial svg{display:block;width:100%;height:auto;transform:rotate(-90deg)}
+.dial #dayArc{transition:stroke-dashoffset .5s}
+.dial .in{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.dial #cdD{font-size:min(92px,24vw);font-weight:800;letter-spacing:-.06em;line-height:1;padding:0 .06em;background:linear-gradient(120deg,var(--g1),var(--g2) 50%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
+.dial .unit{font-size:17px;font-weight:600}
+.hms{display:flex;justify-content:center;gap:14px;font-variant-numeric:tabular-nums}
+.hms span{color:var(--hint);font-size:14px}.hms b{color:var(--text);font-size:17px}
+.hero #cdExtra{margin:6px 0 0}
+.hero .cta{margin-top:16px}
+.tdhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}
+.tdhead h2{margin:0}
+#hello{text-align:center;color:var(--hint);font-size:13.5px;margin:18px 12px 0}
+.linkbtn{background:none;color:var(--link);padding:0 4px;font-size:14px}
+.adbanner{display:flex;gap:12px;align-items:center;cursor:pointer}
+.adbanner img{width:64px;height:64px;border-radius:18px;object-fit:cover;flex:none}
+
+/* ---------- Pomodoro ---------- */
+.ring{width:min(236px,68vw);margin:16px auto;position:relative}
+.ring svg{display:block;width:100%;height:auto;transform:rotate(-90deg)}
+.ring .center{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .big{font-size:min(56px,15vw)}
+.pdur{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.pdur button,.pdur .pin{background:var(--band);color:var(--text);border-radius:99px;font-size:15px;font-weight:600;min-height:46px;padding:0 18px;border:1px solid var(--line)}
+.pdur button.on,.pdur .pin.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent)}
+.pdur .pin{display:flex;align-items:center;gap:4px;margin:0;cursor:text;padding:0 14px}
+.pdur .pin input{width:56px;height:44px;min-height:44px;padding:0;border:0;background:transparent;font:inherit;font-size:16px;color:inherit;text-align:center}
+#pomoTask{text-align:center;margin:14px 0 0;font-weight:700;overflow-wrap:anywhere}
+
+/* ---------- Plan (koç) ---------- */
+.bubble{font-size:17px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.streaks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}
+.statbox{background:var(--band);border-radius:20px;padding:12px 14px}
+.plan{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:9px 0;font-size:15px;border-bottom:1px solid var(--line)}
+.plan:last-child{border-bottom:0}
+.plan.done .t{text-decoration:line-through;color:var(--hint)}
+.plan .sub{display:block;font-size:13px;color:var(--hint);font-weight:400}
+.plan .t{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word;font-weight:600}
+.plan .ptick{display:flex;align-items:center;gap:12px;flex:1;min-width:0;margin:0;font-size:15px;color:var(--text);cursor:pointer;padding:4px 0}
+/* butonlar yanda yer kalmazsa görevin ALTINA geçer (görev adı dar sütuna sıkışmasın) */
+.plan .ptick,.plan>.t{flex:1 1 170px}
+.plan .pbtns{display:flex;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.plan .pbtns button{padding:5px 11px;font-size:12.5px}
+.plan .pdot{width:26px;text-align:center;flex:none;color:var(--hint)}
+.plan.moved .t{color:var(--hint)}
+.daystrip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px}
+.daystrip button{background:var(--band);color:var(--text);padding:8px 0;border-radius:16px;display:flex;flex-direction:column;align-items:center;gap:2px;font-weight:600;font-size:12px;min-width:0;overflow:hidden}
+.daystrip button span{font-size:min(12px,3vw);white-space:nowrap}
+.daystrip button small{font-size:11.5px;color:var(--hint)}
+.daystrip button b{font-size:12.5px;min-height:17px}
+.daystrip button.today span{color:var(--accent);font-weight:800}
+.daystrip button.on{background:var(--sel);color:var(--onsel)}
+.daystrip button.on span,.daystrip button.on small{color:var(--onsel)}
+.weeknav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.wkbtn{padding:0 10px;font-size:18px;line-height:1}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:120px;position:relative}
+.week .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px;position:relative;z-index:1}
+.week .b{width:min(22px,60%);border-radius:99px;background:var(--g2);opacity:.65;min-height:6px}
+.week .b.hit{opacity:1;background:linear-gradient(var(--g1),var(--g2))}
+.week .d{font-size:12px;color:var(--hint)}
+.week .goal{position:absolute;left:0;right:0;border-top:1.5px dashed var(--warn);opacity:.8}
+.tip{padding:7px 0;font-size:14.5px}
+
+/* ---------- Puan, denemeler, konular ---------- */
+.result{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:4px 12px;padding:18px;border-radius:22px;background:var(--sel);color:var(--onsel)}
+.result .muted{color:inherit}
+.result .big{font-size:min(38px,8.4vw)}   /* dar ekranda net ve puan birbirine girmesin */
+.grouphead{font-weight:800;font-size:16px;padding-top:16px}
+.grouphead:first-child{padding-top:4px}
+.subj{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px;gap:8px;align-items:end;padding:11px 0;border-bottom:1px solid var(--line)}
+.subj:last-child{border-bottom:0}
+.subj .sn{align-self:center;overflow-wrap:anywhere}.subj .sn .pill{margin-top:3px}
+.subj label{margin:0 0 3px;font-size:12px;text-align:center}
+.subj input{padding:8px 4px;text-align:center;font-weight:700;font-size:17px}
+.subj .bar{grid-column:1/-1;height:6px}
+.stats{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:12px}
+.stats>div{background:var(--band);border-radius:18px;padding:11px 14px}
+.stats b{font-size:21px;letter-spacing:-.03em}
+.distrow{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:4px 8px;align-items:center;font-size:14px;margin:11px 0}
+.distrow b{text-align:right}.distrow .bar{grid-column:1/-1;height:7px}
+details{border-top:1px solid var(--line);padding:10px 0}
 details:first-of-type{border-top:0}
-summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;font-weight:600;min-height:44px}
+summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:700;min-height:44px}
 summary::-webkit-details-marker{display:none}
-.topic{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:14px;min-height:44px}
+.topic{display:flex;align-items:center;gap:12px;padding:8px 0;font-size:14.5px;min-height:46px;color:var(--text);margin:0}
+.topic .q{margin-left:auto;color:var(--hint);font-size:12.5px;white-space:nowrap}
+.topic.done .t{text-decoration:line-through;color:var(--hint)}
+.tgt .r{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tgt .bar{margin-top:12px}
+input[type=range]{-webkit-appearance:none;appearance:none;padding:0;min-height:44px;border:0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:linear-gradient(90deg,var(--g1),var(--g2) 60%,var(--g3)) 0/var(--p,50%) 100% no-repeat,var(--bg2)}
+input[type=range]::-moz-range-track{height:10px;border-radius:99px;background:linear-gradient(90deg,var(--g1),var(--g2) 60%,var(--g3)) 0/var(--p,50%) 100% no-repeat,var(--bg2)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-10px;border-radius:50%;background:#fff;border:1px solid var(--line);box-shadow:0 3px 12px rgba(0,0,0,.35)}
+input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;background:#fff;border:1px solid var(--line)}
 /* Konular → Video dersler (YouTube oynatma listesi) */
-.ytbox{margin:10px 0 4px;padding:12px;border-radius:16px;background:var(--bg2)}
+.ytbox{margin:10px 0 4px;padding:14px;border-radius:20px;background:var(--band)}
 .ytbox .yth{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin:0 0 8px}
 .ytbox .yth .ytlogo{width:26px;height:18px;border-radius:5px;background:#FF0000;display:flex;align-items:center;justify-content:center;flex:none}
 .ytbox .yth .ytlogo::after{content:"";border-left:7px solid #fff;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent;margin-left:2px}
 .ytbox .ytt{flex:1;min-width:0;overflow-wrap:anywhere}
-.ytrow{display:flex;gap:8px}
-.ytrow input{flex:1;min-width:0;background:var(--bg)}
+.ytrow{display:flex;gap:8px}.ytrow input{flex:1;min-width:0}
 .ytv{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 0;font-size:14px}
-.ytv input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--accent)}
-.ytv button{flex:1;min-width:0;min-height:44px;text-align:left;background:none;color:var(--text);font-weight:500;padding:6px 0;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ytv button{flex:1;min-width:0;min-height:44px;text-align:left;background:none;color:var(--text);font-weight:500;padding:6px 0;font-size:14px;line-height:1.35;overflow-wrap:anywhere;border-radius:8px}
 .ytv.done button{text-decoration:line-through;color:var(--hint)}
 .ytv .no{color:var(--hint);font-size:12px;width:24px;flex:none;text-align:right}
-.topic input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
-.topic .q{margin-left:auto;color:var(--hint);font-size:12px;white-space:nowrap}
-.topic.done .t{text-decoration:line-through;color:var(--hint)}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{padding:7px 4px;text-align:left;border-bottom:1px solid rgba(128,128,128,.15)}
-th{color:var(--hint);font-weight:500}
-.seg{display:flex;background:var(--bg2);border-radius:16px;padding:4px;gap:4px}
-.seg button{flex:1;background:none;color:var(--text);font-weight:600;padding:8px 4px;font-size:13px;min-height:44px;border-radius:12px}
-.seg button.on{background:var(--bg);box-shadow:0 1px 3px rgba(15,23,42,.12)}
-#modeSeg{background:none;padding:0;gap:8px;margin-top:14px}
-#modeSeg>.exdd>button,#modeSeg>button{font-size:15px;font-weight:700;padding:9px 4px;background:var(--bg);box-shadow:var(--shadow);border-radius:16px}
-#modeSeg button.on{background:var(--accent);color:var(--accent-text)}
-.ring{width:220px;height:220px;margin:10px auto;position:relative}
-/* Pomodoro süre seçimi: hazır süreler + "Özel" kutusu */
-.pdur{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
-.pdur button,.pdur .pin{background:var(--bg2);color:var(--text);border-radius:99px;font-size:15px;font-weight:600;min-height:44px;padding:0 18px;border:0}
-.pdur button.on,.pdur .pin.on{box-shadow:inset 0 0 0 2px var(--accent);background:var(--bg);color:var(--accent)}
-.pdur .pin{display:flex;align-items:center;gap:4px;margin:0;cursor:text;padding:0 14px}
-.pdur .pin input{width:56px;height:44px;min-height:44px;padding:0;border:0;background:transparent;font:inherit;font-size:16px;color:inherit;text-align:center}
-.pdur .pin input::placeholder{color:var(--hint);font-weight:500}
-/* sayaç kartı: renkli, büyük gün sayısı */
-.card.hero{color:#fff;background:#4F46E5;background-image:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,0) 60%);border-radius:28px;padding:20px;box-shadow:0 10px 28px rgba(79,70,229,.22)}
-.hero .muted,.hero .unit,.hero label{color:inherit;opacity:1}
-.hero #examDateTxt{display:inline-block;margin:6px 0 14px!important;padding:3px 10px;border-radius:99px;background:rgba(255,255,255,.18);font-size:12.5px}
-.hero h2{font-size:15px;font-weight:600}
-.hero button.ghost{background:rgba(255,255,255,.2);color:inherit}
-.hero .grid4{grid-template-columns:repeat(3,1fr);text-align:center}
-.hero .grid4>div{background:rgba(255,255,255,.16);border-radius:16px;padding:10px 4px}
-.hero .grid4>div:first-child{grid-column:1/-1;background:none;padding:0 0 4px;text-align:left;display:flex;align-items:baseline;gap:8px}
-.hero .grid4>div:first-child .big{font-size:min(56px,15vw);line-height:1}
-.hero .grid4>div:first-child .unit{font-size:20px;font-weight:700;text-transform:none;letter-spacing:0}
-.hero .grid4>div:not(:first-child) .big{font-size:min(24px,6.5vw)}
-.hero #cdExtra{margin:14px 0 0!important}
-.hero select{background:#fff;color:#0F172A}
-#pomoBtn{background:var(--text);color:var(--bg);border-radius:18px;min-height:50px}
-.ring svg{transform:rotate(-90deg)}
-.ring .center{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.stack>*+*{margin-top:8px}
-.distrow{display:grid;grid-template-columns:120px 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
-.check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);margin:0;min-height:44px}
-.check input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
-/* Reklam */
-.adov{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));z-index:50;overflow:auto}
-.adov.show{display:flex}
-.adbox{background:var(--bg);border-radius:18px;max-width:420px;width:100%;overflow:auto;position:relative;max-height:calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));margin:auto}
+
+/* ---------- Ayarlar ---------- */
+#setView .srow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0;border-bottom:1px solid var(--line);cursor:pointer;color:var(--text);text-decoration:none;font-weight:600}
+#setView .srow:last-child{border-bottom:0;margin-bottom:-10px}
+#setView .srow span:last-child{color:var(--hint);font-weight:400;overflow-wrap:anywhere;text-align:right}
+#setView .danger{background:transparent;color:var(--danger);box-shadow:inset 0 0 0 1.5px var(--danger);width:100%}
+
+/* ---------- giriş ekranı ve sınav seçimiyle başlangıç (uygulamanın üstünü tamamen kapatır) ---------- */
+#gate,#ob{position:fixed;top:0;right:0;bottom:0;left:0;z-index:70;background:var(--page);overflow:auto;isolation:isolate;
+  padding:calc(20px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left))}
+#gate .ghead{text-align:center;max-width:440px;margin:0 auto;padding:14px 0 10px}
+#gate .gbox{max-width:440px;margin:0 auto}
+#gate .glogo{width:80px;height:80px;border-radius:24px;display:block;margin:0 auto 16px;box-shadow:var(--glow)}
+#gate h1{font-size:31px;font-weight:800;letter-spacing:-.04em;line-height:1.12;margin:0 0 8px}
+#gate .gsub{color:var(--hint);margin:0 auto;max-width:330px}
+#gate .consent{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--text);margin:0 0 14px;padding:14px;border-radius:20px;background:var(--band);cursor:pointer;line-height:1.45}
+#gate .consent a{color:var(--link);font-weight:700}
+#gate .consent.need{outline:2px solid var(--danger)}
+#gate button:disabled{cursor:not-allowed}
+#gate .or{display:flex;align-items:center;gap:10px;color:var(--hint);font-size:13px;margin:14px 0}
+#gate .or::before,#gate .or::after{content:"";flex:1;height:1px;background:var(--line)}
+#gate .gbtn{width:100%;background:#fff;color:#1F1F1F;border:1px solid #747775;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
+#gate .gbtn svg{width:18px;height:18px;flex:none}
+#gate .stack2>*+*{margin-top:10px}
+body.gated{overflow:hidden}
+#ob{z-index:65;display:none}
+#ob.show{display:block}
+#ob .obox{max-width:440px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+#ob .obtop{display:flex;align-items:center;justify-content:space-between;min-height:46px;margin-bottom:18px}
+#ob .obtop button{width:46px;padding:0;display:grid;place-items:center}
+#ob .dots{display:flex;gap:6px}#ob .dots i{width:44px;height:5px;border-radius:9px;background:var(--line)}#ob .dots .on{background:var(--grad)}
+#ob h1{font-size:31px;font-weight:800;letter-spacing:-.035em;line-height:1.13;margin:0;outline:none}
+#ob .lead{color:var(--hint);margin:8px 0 0}
+#ob .lab{font-weight:700;font-size:16px;margin:22px 0 10px;color:var(--text)}
+#ob .foot{position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom));z-index:2;margin:auto -20px calc(-24px - env(safe-area-inset-bottom));padding:22px 20px calc(24px + env(safe-area-inset-bottom));text-align:center;background:linear-gradient(transparent,var(--page) 34%)}
+#ob .foot .linkbtn{width:100%;margin-top:6px}
+#ob .splash{margin:auto;text-align:center}
+#ob .splash img{width:88px;height:88px;border-radius:26px;box-shadow:var(--glow)}
+.exg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:20px}
+.exg button,.mn button{background:var(--glass);border:1px solid var(--line);color:var(--text);text-align:left}
+.exg button{border-radius:24px;padding:15px 16px;min-height:128px;display:flex;flex-direction:column;align-items:flex-start}
+.exg b{font-size:21px;font-weight:800;letter-spacing:-.02em}.exg small{font-size:13px;font-weight:500;color:var(--hint);line-height:1.35}
+.exg .dy{margin-top:auto;padding-top:6px;font-size:14px;font-weight:600}.exg .dy b{font-size:26px;letter-spacing:-.04em}
+.exg .on,.mn .on{background:var(--sel);border-color:var(--accent);color:var(--onsel)}.exg .on small,.mn .on small{color:inherit}
+.mn{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:20px}
+.mn.three{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:0}.mn.three button{font-size:14px;padding:10px 2px}
+.mn button{border-radius:20px;padding:13px 0;text-align:center}.mn b{display:block;font-size:24px;font-weight:800;line-height:1.2}.mn small{font-size:13px;color:var(--hint);font-weight:500}
+.pl2{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--line)}.pl2:first-child{border:0;padding-top:0}.pl2:last-child{padding-bottom:0}
+.pl2>span{width:82px;flex:none;color:var(--hint);font-size:13.5px;padding-top:2px}.pl2 b{overflow-wrap:anywhere}.pl2 small{display:block;color:var(--hint);font-size:13px}
+#ob .dial{width:min(212px,56vw)}#ob .dial .n{font-size:min(68px,18vw);font-weight:800;letter-spacing:-.06em;line-height:1;padding:0 .06em;background:linear-gradient(120deg,var(--g1),var(--g2) 50%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* ---------- pencereler ---------- */
+.bov,.adov{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(4,4,16,.72);z-index:60;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));overflow:auto}
+.bov{display:flex}.adov{display:none;z-index:50}.adov.show{display:flex}
+.bov[data-doc]{z-index:80}   /* giriş ekranının da üstünde açılsın */
+.bov .box,.adbox{background:var(--bg);border:1px solid var(--line);border-radius:28px;width:100%;max-width:420px;max-height:calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;margin:auto}
+.docbox{padding:20px 20px 8px;font-size:15px;line-height:1.55}
+.docbox h1{font-size:22px;margin:0 0 4px;letter-spacing:-.025em}.docbox h2{font-size:17px;margin:16px 0 4px}.docbox ul,.docbox ol{padding-left:20px}
+.docbox .tarih{color:var(--hint);font-size:13px;margin:0 0 10px}.docbox .alt{display:none}
+.docbox code{background:var(--band);padding:1px 4px;border-radius:4px}.docbox a{color:var(--link)}
+.adbox{position:relative}
 .adbox img{width:100%;display:block;max-height:45vh;object-fit:cover}
-.adbody{padding:14px}
-.adbox.noimg .adbody{padding-top:52px}   /* kapat butonu başlığın üstüne binmesin */
-.adbody h3{margin:0 0 6px;font-size:17px}
-.adbody p{margin:0 0 12px;font-size:14px;color:var(--text)}
-.adclose{position:absolute;top:10px;right:10px;background:rgba(0,0,0,.6);color:#fff;border-radius:99px;padding:6px 12px;font-size:13px;font-weight:600;min-width:44px;min-height:32px;z-index:1}
+.adbody{padding:18px}
+.adbox.noimg .adbody{padding-top:58px}   /* kapat butonu başlığın üstüne binmesin */
+.adbody h3{margin:0 0 6px;font-size:18px}
+.adbody p{margin:0 0 12px;color:var(--text)}
+.adclose{position:absolute;top:12px;right:12px;background:rgba(0,0,0,.7);color:#fff;padding:6px 12px;font-size:13px;font-weight:600;min-width:44px;min-height:36px;z-index:1}
 .adclose:disabled{opacity:.85}
-.adtag{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px}
-.adbanner{display:flex;gap:12px;align-items:center;cursor:pointer}
-.adbanner img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none}
-/* Buddy */
-.exdd{position:relative;flex:1.3;display:flex}
-.exdd #examPick{flex:1}
-.exmenu{display:none;position:absolute;top:calc(100% + 6px);left:0;min-width:100%;z-index:60;background:var(--bg);border-radius:16px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.22)}
-.exmenu.open{display:block}
-#modeSeg .exmenu button{display:block;width:100%;text-align:left;padding:11px 12px;white-space:nowrap}
-.exsub{font-size:12px;font-weight:500;opacity:.7;margin-left:4px}
-#modeSeg .buddybtn.on{background:linear-gradient(135deg,#7b5cff,#2481cc);color:#fff}
-#buddyView{padding:4px 12px 24px}
+.adtag{font-size:12.5px;color:var(--hint)}
+
+/* ---------- Buddy ---------- */
+.bsub{margin-top:12px}
+.bsub button{flex:1 1 auto;font-size:min(14px,3.5vw);padding:8px 4px;line-height:1.2}   /* büyük yazıda alt satıra geçer, taşmaz */
 #bGenSeg button:disabled{opacity:.35;cursor:not-allowed}   /* cinsiyet kilitli */
-.bsub{margin:10px 0 4px;background:var(--bg)}
-.bsub button{font-size:min(13px,3.4vw);padding:8px 2px;min-width:0;overflow-wrap:anywhere;line-height:1.2}   /* büyük yazıda alt satıra geçer, taşmaz */
-.bcard{position:relative;margin:12px 0;border-radius:22px;overflow:hidden;background:var(--bg);box-shadow:0 6px 24px rgba(0,0,0,.12);touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .25s ease,opacity .25s ease}
+.bcard{position:relative;margin:14px 0;border-radius:28px;overflow:hidden;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .25s ease,opacity .25s ease}
 .bcard.drag{transition:none}
-.bpic{height:min(300px,62vw);display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;background:linear-gradient(135deg,rgba(123,92,255,.25),rgba(36,129,204,.25))}
+.binfo{padding:18px}
+.bwho{display:flex;align-items:center;gap:14px}
+#bTop .bwho{padding-right:52px}
+.bpic{width:76px;height:76px;flex:none;border-radius:50%;overflow:hidden;background:var(--sel);display:grid;place-items:center}
 .bpic img{width:100%;height:100%;object-fit:cover}
-.bpic img.blur{filter:blur(14px);transform:scale(1.2)}
-.bpic .av{font-size:min(110px,26vw);line-height:1}
-.bpic .lock{position:absolute;bottom:10px;left:10px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:4px 10px;border-radius:99px}
-.binfo{padding:14px 16px 16px}
-.bgoal{font-size:18px;font-weight:800;margin:0 0 8px;overflow-wrap:anywhere}
-.bmeta{display:flex;flex-wrap:wrap;gap:6px}
-.bmeta span{background:var(--bg2);border-radius:99px;padding:4px 10px;font-size:13px}
-.bact{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:14px}
-.bstamp{position:absolute;top:18px;padding:6px 14px;border:3px solid;border-radius:10px;font-weight:900;font-size:20px;opacity:0;transform:rotate(-12deg);z-index:2}
-.bstamp.skip{right:16px;color:#e5484d;border-color:#e5484d}
-.bstamp.open{left:16px;color:#30a46c;border-color:#30a46c;transform:rotate(12deg)}
-.breport{position:absolute;top:10px;right:10px;z-index:3;background:rgba(0,0,0,.5);color:#fff;border-radius:99px;padding:8px 14px;min-height:44px;font-size:13px;font-weight:600}
-.bform label.lbl{margin:12px 0 4px;font-size:13px;color:var(--text);font-weight:600}
-.bform .hint{font-size:12px;color:var(--hint);margin-top:4px}
-.bform .err{font-size:12px;color:var(--danger);margin-top:4px}
-.avgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px}   /* dar ekranda alt satıra geçer */
-.avgrid button{min-height:44px}
-.avgrid button{background:var(--bg2);font-size:22px;padding:6px 0}
-.avgrid button.on{outline:2px solid var(--accent);background:var(--bg)}
-.bopened{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.15)}
-.bopened:last-child{border-bottom:0}
-.bthumb{width:56px;height:56px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;font-size:30px;overflow:hidden;background:var(--bg2)}
+.bpic img.blur{filter:blur(6px);transform:scale(1.2)}
+.bpic .av{font-size:38px;line-height:1}
+.bwho small{color:var(--hint);font-size:13.5px}
+.bgoal{font-size:21px;font-weight:800;letter-spacing:-.025em;line-height:1.2;margin:1px 0 0;overflow-wrap:anywhere}
+.btwo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}
+.btwo>div{background:var(--band);border-radius:20px;padding:12px 14px}
+.btwo small{display:block;color:var(--hint);font-size:13px}.btwo b{font-size:18px;letter-spacing:-.02em;overflow-wrap:anywhere}
+.bmeta{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.bmeta span{background:var(--band);border-radius:99px;padding:5px 12px;font-size:13.5px}
+.bwhy{margin-top:16px}.bwhy p{display:flex;gap:9px;align-items:center;margin:8px 0 0}.bwhy .ic{color:var(--accent);width:18px;height:18px}
+.block{color:var(--hint);font-size:13px;margin:12px 0 0}
+.bact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px}
+.bstamp{position:absolute;top:18px;padding:6px 14px;border:3px solid;border-radius:14px;font-weight:800;font-size:20px;opacity:0;transform:rotate(-12deg);z-index:4;background:var(--bg);pointer-events:none}
+.bstamp.skip{right:16px;color:var(--danger);border-color:var(--danger)}
+.bstamp.open{left:16px;color:var(--ok);border-color:var(--ok);transform:rotate(12deg)}
+.breport{position:absolute;top:16px;right:16px;z-index:3;background:var(--band);color:var(--text);border:1px solid var(--line);width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center}
+.brandom{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;background:var(--glass);color:var(--text);border:1px solid var(--line);border-radius:24px;padding:15px 18px}
+.brandom small{display:block;color:var(--hint);font-weight:500;font-size:13.5px}
+.bpair{display:flex;justify-content:center;padding:4px 0 14px}
+.bpair .bpic{width:112px;height:112px;border:4px solid var(--bg)}.bpair .bpic+.bpic{margin-left:-18px}.bpair .av{font-size:54px}
+.bopen{padding:20px;text-align:center}.bopen h2{font-size:25px;font-weight:800;letter-spacing:-.035em;line-height:1.15;margin:0}
+.bopen .bcontact,.bopen .bmsg{text-align:left}
+.bmsgs{margin-top:16px;text-align:left}.bmsgs>b{font-size:16px}
+.bmsg{display:block;width:100%;background:none;color:var(--text);border:1.5px solid var(--line);border-radius:20px;padding:12px 16px;margin-top:10px;font-size:14.5px;font-weight:500;line-height:1.4}
+.bmsg.on{border-color:var(--accent);background:var(--band)}
+.bform label.lbl{margin:18px 0 6px;font-size:15px;color:var(--text);font-weight:700}
+.bform h2+label.lbl{margin-top:0}
+.bform .hint{font-size:13px;color:var(--hint);margin-top:6px}
+.bform .err{font-size:13px;color:var(--danger);margin-top:4px}
+.avgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px}   /* dar ekranda alt satıra geçer */
+.avgrid button{min-height:46px;background:var(--band);font-size:24px;padding:6px 0;border-radius:16px}
+.avgrid button.on{box-shadow:inset 0 0 0 2.5px var(--accent)}
+.bopened{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.bopened:last-child{border-bottom:0;padding-bottom:0}
+.bthumb{width:56px;height:56px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:28px;overflow:hidden;background:var(--sel)}
 .bthumb img{width:100%;height:100%;object-fit:cover}
-.bov{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.6);z-index:60;display:flex;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));overflow:auto}
-.bov .box{background:var(--bg);border-radius:20px;width:100%;max-width:420px;max-height:calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;margin:auto}
-.bcontact{background:var(--bg2);border-radius:14px;padding:12px;margin-top:12px;font-size:15px;overflow-wrap:anywhere}
+.bcontact{background:var(--band);border-radius:20px;padding:14px 16px;margin-top:16px;overflow-wrap:anywhere}
 .bcontact button{overflow-wrap:normal;word-break:normal;padding:11px 6px}   /* "Telegram'da yaz" kelime ortasından bölünmesin */
-.bcontact b{font-size:18px}
-.bbig{font-size:40px;font-weight:800;text-align:center}
-.bprice{background:linear-gradient(135deg,rgba(123,92,255,.15),rgba(36,129,204,.15));border-radius:16px;padding:16px;text-align:center}
-.bempty{text-align:center;padding:28px 10px}
-.bempty .e{font-size:46px}
+.bcontact b{font-size:19px}
+.bbig{font-size:60px;font-weight:800;letter-spacing:-.05em;line-height:1.1;text-align:center}
+.bprice{background:var(--sel);color:var(--onsel);border-radius:26px;padding:20px 16px;text-align:center}.bprice .muted{color:inherit}
+.bempty{text-align:center;padding:30px 18px}
+.bempty .e{font-size:42px;line-height:1;width:92px;height:92px;border-radius:50%;margin:0 auto 16px;background:var(--sel);display:flex;align-items:center;justify-content:center}
+.bempty h2{font-size:22px}
+@media (max-width:350px){.pdur{gap:6px}.pdur button{padding:0 12px}.pdur .pin{padding:0 8px}.pdur .pin input{width:46px}.exg button{padding:13px 12px}.seg button{font-size:13px}.card{padding:16px 14px}#hStreak{padding:0 10px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
-<body>
+<body class="home">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gGrad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="var(--g1)"/><stop offset=".5" stop-color="var(--g2)"/><stop offset="1" stop-color="var(--g3)"/></linearGradient></defs></svg>
 <header>
-  <div class="htop"><div class="htxt">
-    <h1 id="appTitle">📚 KPSS Asistanı</h1>
-    <p id="hello">Puan hesapla, sınava kalan süreyi takip et, konularını bitir.</p>
-  </div>
-    <button id="setBtn" aria-label="Ayarlar" title="Ayarlar" onclick="toggleSettings()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-  </div>
-  <div class="seg" id="modeSeg">
-    <div class="exdd"><button id="examPick" class="on" aria-haspopup="true" aria-expanded="false" onclick="toggleExamMenu(event)">📚 KPSS ▾</button>
+  <div class="htop"><div class="htxt"><h1 id="appTitle">KPSS Asistanı</h1>
+    <div id="modeSeg"><div class="exdd"><button id="examPick" class="on" aria-haspopup="true" aria-expanded="false" onclick="toggleExamMenu(event)">KPSS ▾</button>
       <div id="examMenu" class="exmenu" role="menu" aria-label="Sınav seç">
-        <button role="menuitem" data-mode="lgs">🎒 LGS</button><button role="menuitem" data-mode="yks">🎓 YKS</button><button role="menuitem" data-mode="dgs">🪜 DGS</button><button role="menuitem" data-mode="kpss">📚 KPSS</button><button role="menuitem" data-mode="ags">🍎 AGS</button><button role="menuitem" data-mode="ales">🔬 ALES</button>
-      </div></div>
-    <button data-view="buddy" class="buddybtn">💎 Buddy</button>
+        <button role="menuitem" data-mode="lgs">LGS</button><button role="menuitem" data-mode="yks">YKS</button><button role="menuitem" data-mode="dgs">DGS</button><button role="menuitem" data-mode="kpss">KPSS</button><button role="menuitem" data-mode="ags">AGS</button><button role="menuitem" data-mode="ales">ALES</button>
+      </div></div></div></div>
+    <button id="hStreak" style="display:none" onclick="haptic();showTab('buddy')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5.500 5 10.500A5 5 0 0 1 7 14c0-2 1-3 2-4 .3 1.500 1 2 1.500 2C10.500 9 10 6 12 3z"/></svg><span id="hStreakN"></span></button>
+    <button id="setBtn" aria-label="Ayarlar" title="Ayarlar" onclick="toggleSettings()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   </div>
 </header>
 
 <!-- ============ AYARLAR (ayrı sayfa) ============ -->
 <section id="setView" style="display:none"></section>
+<!-- ============ BAŞLANGIÇ (ilk açılış: sınav, süre, hedef) ============ -->
+<div id="ob" role="dialog" aria-modal="true" aria-label="Başlangıç"></div>
 <!-- ============ GİRİŞ (sadece Telegram dışında, giriş yapılmamışsa) ============ -->
-<div id="gate" style="display:none" role="dialog" aria-modal="true" aria-label="Giriş"><div class="gbox">
-  <img class="glogo" id="gateLogo" alt="">
+<div id="gate" style="display:none" role="dialog" aria-modal="true" aria-label="Giriş">
+<div class="ghead"><img class="glogo" id="gateLogo" alt="">
   <h1>KPSS &amp; YKS Asistanı</h1>
-  <p class="gsub">Sayaç, puan hesaplama, deneme ve konu takibi, kişisel koç ve 💎 Buddy</p>
+  <p class="gsub">Sayaç, puan hesaplama, deneme ve konu takibi, kişisel koç ve Buddy</p></div>
+<div class="gbox">
   <div class="card" id="gateBody"></div>
   <p class="muted" style="text-align:center;font-size:12px;margin:12px 0 0">Verilerinin nasıl işlendiğini okumak için: <a href="#" onclick="openDoc('aydinlatma');return false" style="color:var(--link)">KVKK Aydınlatma Metni</a>
     · <a href="#" onclick="openDoc('gizlilik');return false" style="color:var(--link)">Gizlilik Politikası</a></p>
@@ -325,50 +411,59 @@ th{color:var(--hint);font-weight:500}
   <div class="card" id="bNotice" style="display:none"></div>
   <div id="bApp">
     <div class="seg bsub" id="bSub">
-      <button data-v="browse">🃏 Kartlar</button><button data-v="mine">👤 Kartım</button>
-      <button data-v="opened">📇 Açtıklarım</button><button data-v="shop">💎 Hak</button>
+      <button data-v="browse">Kartlar</button><button data-v="mine">Kartım</button>
+      <button data-v="opened">Açtıklarım</button><button data-v="shop">Hak</button>
     </div>
     <div id="bBody"></div>
   </div>
 </section>
 
 <main>
-<!-- ============ SAYAÇ ============ -->
-<section class="tab active" id="tab-sayac">
-  <div class="card adbanner" id="adBanner" style="display:none"></div>
-  <div class="card hero">
-    <div class="row" style="justify-content:space-between">
-      <h2 id="examName" style="margin:0">Sınav</h2>
-      <button class="small ghost" onclick="toggleExamEdit()">✏️ Değiştir</button>
+<div class="seg subseg" id="subCalis" hidden><button data-tab="sayac">Pomodoro</button><button data-tab="buddy">Plan</button><button data-tab="konular">Konular</button></div>
+<div class="seg subseg" id="subGelisim" hidden><button data-tab="puan">Puan</button><button data-tab="deneme">Denemeler</button></div>
+<!-- ============ BUGÜN ============ -->
+<section class="tab active" id="tab-bugun">
+  <div class="hero">
+    <div class="herotop">
+      <div><h2 id="examName">Sınav</h2><p class="muted" id="examDateTxt"></p></div>
+      <button class="small ghost" onclick="toggleExamEdit()">Değiştir</button>
     </div>
-    <p class="muted" id="examDateTxt" style="margin:4px 0 12px"></p>
-    <div class="grid4">
-      <div><div class="big" id="cdD">0</div><div class="unit">gün</div></div>
-      <div><div class="big" id="cdH">0</div><div class="unit">saat</div></div>
-      <div><div class="big" id="cdM">0</div><div class="unit">dakika</div></div>
-      <div><div class="big" id="cdS">0</div><div class="unit">saniye</div></div>
-    </div>
-    <p class="muted" id="cdExtra" style="text-align:center;margin:12px 0 0"></p>
-    <div id="examEdit" class="stack" style="display:none;margin-top:12px">
+    <div id="examEdit" class="stack" style="display:none;margin-top:12px;text-align:left">
       <div><label for="examSelect">Sınav seç</label><select id="examSelect" onchange="saveExam()"></select></div>
     </div>
+    <div class="dial"><svg viewBox="0 0 260 260" aria-hidden="true"><circle cx="130" cy="130" r="118" fill="none" stroke="var(--band)" stroke-width="16"/><circle id="dayArc" cx="130" cy="130" r="118" fill="none" stroke="url(#gGrad)" stroke-width="16" stroke-linecap="round" stroke-dasharray="741.42" stroke-dashoffset="741.42"/></svg>
+      <div class="in"><span id="cdD">0</span><span class="unit">gün kaldı</span></div></div>
+    <div class="hms"><span><b id="cdH">0</b> saat</span><span><b id="cdM">0</b> dakika</span><span><b id="cdS">0</b> saniye</span></div>
+    <p class="muted" id="cdExtra"></p>
+    <button class="cta" id="tdGo" onclick="startNext()"></button>
   </div>
-
   <div class="card">
-    <h2>⏱️ Pomodoro</h2>
+    <div class="tdhead"><h2>Bugünün planı</h2><span class="muted" id="tdPct"></span></div>
+    <div id="tdPlan"></div>
+    <div class="row" style="justify-content:space-between;margin-top:8px"><span class="muted" id="tdMin"></span><button class="linkbtn" onclick="haptic();showTab('buddy')">Haftalık plan</button></div>
+  </div>
+  <div class="card adbanner" id="adBanner" style="display:none"></div>
+  <p id="hello">Az ama her gün. Disiplin motivasyonu yener.</p>
+</section>
+
+<!-- ============ POMODORO ============ -->
+<section class="tab" id="tab-sayac">
+  <div class="card">
+    <h2>Pomodoro</h2>
     <div class="seg" id="pomoMode">
-      <button class="on" data-kind="focus">🎯 Odak</button>
-      <button data-kind="break">☕ Mola</button>
+      <button class="on" data-kind="focus">Odak</button>
+      <button data-kind="break">Mola</button>
     </div>
+    <p id="pomoTask"></p>
     <div class="pdur" id="pomoDur" role="group" aria-label="Süre"></div>
     <div class="ring">
-      <svg width="220" height="220"><circle cx="110" cy="110" r="96" stroke="var(--bg2)" stroke-width="12" fill="none"/>
-        <circle id="pomoArc" cx="110" cy="110" r="96" stroke="var(--accent)" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="603.19" stroke-dashoffset="0"/></svg>
+      <svg viewBox="0 0 220 220" aria-hidden="true"><circle cx="110" cy="110" r="96" fill="none" stroke="var(--band)" stroke-width="14"/>
+        <circle id="pomoArc" cx="110" cy="110" r="96" stroke="url(#gGrad)" stroke-width="14" fill="none" stroke-linecap="round" stroke-dasharray="603.19" stroke-dashoffset="0"/></svg>
       <div class="center"><div class="big" id="pomoTime">25:00</div><div class="muted" id="pomoLabel">Odak</div></div>
     </div>
     <div class="grid2">
-      <button id="pomoBtn" onclick="pomoToggle()">▶ Başlat</button>
-      <button class="ghost" onclick="pomoReset()">↺ Sıfırla</button>
+      <button id="pomoBtn" onclick="pomoToggle()">Başlat</button>
+      <button class="ghost" onclick="pomoReset()">Sıfırla</button>
     </div>
     <p class="muted" style="text-align:center;margin:10px 0 0">Bugün: <b id="pomoToday">0</b> oturum · <b id="pomoMin">0</b> dk odak</p>
   </div>
@@ -377,7 +472,7 @@ th{color:var(--hint);font-weight:500}
 <!-- ============ PUAN ============ -->
 <section class="tab" id="tab-puan">
   <div class="card">
-    <h2 id="scoreHead">🧮 Puan Hesaplama</h2>
+    <h2 id="scoreHead">Puan Hesaplama</h2>
     <label id="ptypeLbl">Puan türü</label>
     <select id="ptype" onchange="onTypeChange()"></select>
     <div id="inBox" style="display:none;margin-top:10px">
@@ -387,7 +482,7 @@ th{color:var(--hint);font-weight:500}
         <button data-v="toplam" onclick="setKpssInput('toplam')">GY – GK toplam</button>
       </div>
     </div>
-    <div id="scoreInputs" class="stack" style="margin-top:10px"></div>
+    <div id="scoreInputs"></div>
     <div id="obpBox" class="stack" style="margin-top:12px;display:none">
       <div><label>Diploma notu (50–100, isteğe bağlı)</label><input type="text" inputmode="decimal" id="diploma" placeholder="örn. 85,40" maxlength="6"></div>
       <label class="check"><input type="checkbox" id="obpHalf"> Geçen yıl bir programa yerleştim (okul puanı yarım eklenir)</label>
@@ -406,8 +501,8 @@ th{color:var(--hint);font-weight:500}
     <div id="allScores" style="margin-top:10px"></div>
     <div style="margin-top:12px"><label>Deneme adı (isteğe bağlı)</label><input id="attName" placeholder="örn. Türkiye Geneli 3" maxlength="30"></div>
     <div class="grid2" style="margin-top:8px">
-      <button onclick="saveAttempt()">💾 Kaydet</button>
-      <button class="ghost" onclick="shareScore()">📤 Paylaş</button>
+      <button onclick="saveAttempt()">Kaydet</button>
+      <button class="ghost" onclick="shareScore()">Paylaş</button>
     </div>
     <p class="muted" id="scoreNote" style="margin:10px 0 0"></p>
   </div>
@@ -416,14 +511,14 @@ th{color:var(--hint);font-weight:500}
 <!-- ============ KONULAR ============ -->
 <section class="tab" id="tab-konular">
   <div class="card">
-    <h2>📊 Soru Dağılımı</h2>
+    <h2>Soru Dağılımı</h2>
     <div class="seg" id="distSeg" style="margin-bottom:10px"></div>
     <div id="distBars"></div>
     <p class="muted" style="margin:8px 0 0" id="distNote">Sayılar son yılların ortalamasıdır, her sınavda ±1–2 soru değişebilir.</p>
   </div>
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <h2 style="margin:0">✅ Konu Takibi</h2>
+      <h2 style="margin:0">Konu Takibi</h2>
       <span class="pill" id="topicPct">%0</span>
     </div>
     <p class="muted" id="topicNote" style="display:none;margin:8px 0 0"></p>
@@ -434,11 +529,12 @@ th{color:var(--hint);font-weight:500}
 
 <!-- ============ DENEMELER ============ -->
 <section class="tab" id="tab-deneme">
+  <div class="card tgt" id="tgtBox"></div>
   <div class="card">
-    <h2 id="attTitle">📈 Deneme Gelişimi</h2>
+    <h2 id="attTitle">Deneme Gelişimi</h2>
     <div class="seg" id="attSeg" style="margin-bottom:10px;display:none"></div>
     <div id="chart"></div>
-    <div class="grid2" style="margin-top:8px">
+    <div class="stats">
       <div><div class="muted" id="stLastL">Son puan</div><b id="stLast">—</b></div>
       <div><div class="muted" id="stBestL">En yüksek</div><b id="stBest">—</b></div>
       <div><div class="muted">Ortalama net</div><b id="stAvg">—</b></div>
@@ -447,27 +543,23 @@ th{color:var(--hint);font-weight:500}
     <div id="subjNets"></div>
   </div>
   <div class="card">
-    <h2>📝 Kayıtlı Denemeler</h2>
+    <h2>Kayıtlı Denemeler</h2>
     <div id="attemptList"></div>
   </div>
 </section>
 
 <!-- ============ BUDDY ============ -->
 <section class="tab" id="tab-buddy">
-  <div class="card">
-    <h2>🎯 Kişisel Koç</h2>
-    <div class="buddyhead">
-      <div class="buddyav">🧑‍🏫</div>
-      <div class="bubble" id="bdMsg">…</div>
-    </div>
-    <div class="grid2" style="margin-top:14px;text-align:center">
-      <div class="statbox"><div class="big" id="bdStreak">0</div><div class="unit">🔥 gün üst üste</div></div>
-      <div class="statbox"><div class="big" id="bdBest">0</div><div class="unit">🏆 en uzun seri</div></div>
+  <div class="card coach">
+    <div class="bubble" id="bdMsg">…</div>
+    <div class="streaks">
+      <div class="statbox"><div class="big" id="bdStreak">0</div><div class="unit">gün üst üste</div></div>
+      <div class="statbox"><div class="big" id="bdBest">0</div><div class="unit">gün, en uzun seri</div></div>
     </div>
     <div class="row" style="justify-content:space-between;margin-top:14px">
       <b style="font-size:14px">Bugün</b><span class="muted" id="bdToday">0 / 120 dk</span>
     </div>
-    <div class="bar" style="height:12px;margin-top:6px"><i id="bdTodayBar" style="width:0"></i></div>
+    <div class="bar" style="margin-top:6px"><i id="bdTodayBar" style="width:0"></i></div>
     <p class="muted" style="margin:10px 0 6px">Pomodoro dışında çalıştıysan ekle:</p>
     <div class="row">
       <button class="ghost small addmin" onclick="addStudy(15)">+15 dk</button>
@@ -478,7 +570,7 @@ th{color:var(--hint);font-weight:500}
     <div class="row" style="margin-top:10px">
       <label style="margin:0;white-space:nowrap">Günlük hedef</label>
       <select id="bdGoal" onchange="setGoal(this.value)">
-        <option value="60">1 saat</option><option value="90">1,5 saat</option><option value="120">2 saat</option>
+        <option value="30">30 dakika</option><option value="60">1 saat</option><option value="90">1,5 saat</option><option value="120">2 saat</option>
         <option value="180">3 saat</option><option value="240">4 saat</option><option value="300">5 saat</option><option value="360">6 saat</option>
         <option value="420">7 saat</option><option value="480">8 saat</option><option value="540">9 saat</option><option value="600">10 saat</option>
         <option value="660">11 saat</option><option value="720">12 saat</option>
@@ -488,7 +580,7 @@ th{color:var(--hint);font-weight:500}
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <h2 style="margin:0">📋 Haftalık Plan</h2><span class="pill" id="bdPlanPct">0/0</span>
+      <h2 style="margin:0">Haftalık Plan</h2><span class="pill" id="bdPlanPct">0/0</span>
     </div>
     <p class="muted" id="bdPace" style="margin:6px 0 10px"></p>
     <div class="weeknav">
@@ -507,17 +599,17 @@ th{color:var(--hint);font-weight:500}
   </div>
 
   <div class="card">
-    <h2>📅 Bu Hafta</h2>
+    <h2>Bu Hafta</h2>
     <div id="bdWeek"></div>
   </div>
 
   <div class="card">
-    <h2>🔎 Koçun Notları</h2>
+    <h2>Koçun Notları</h2>
     <div id="bdTips"></div>
   </div>
 
   <div class="card">
-    <h2>🔄 Sıfırla</h2>
+    <h2>Sıfırla</h2>
     <div class="stack">
       <button class="ghost" style="width:100%" onclick="resetCoach('today')" id="rsTodayBtn">Bugünü sıfırla</button>
       <button class="ghost" style="width:100%" onclick="resetCoach('topics')" id="rsTopicsBtn">Konu işaretlerini sıfırla</button>
@@ -528,17 +620,16 @@ th{color:var(--hint);font-weight:500}
       <b>Bugünü sıfırla:</b> bugünkü çalışma süresi ve plan işaretleri.<br>
       <b>Konu işaretlerini sıfırla:</b> bitirdiğin konular (bugünün planındaki konular da yenilenir).<br>
       <b>Tümünü sıfırla:</b> çalışma geçmişi, seri, hedef, konu işaretleri ve haftalık plan (eklediğin görevler dahil).<br>
-      Bunların hiçbiri denemelerini silmez. Sayaç'taki Pomodoro sayısı iki sınav için ortaktır, ona da dokunulmaz.</p>
+      Bunların hiçbiri denemelerini silmez. Pomodoro sayısı iki sınav için ortaktır, ona da dokunulmaz.</p>
   </div>
 </section>
 </main>
 
-<nav>
-  <button class="active" data-tab="sayac"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Sayaç</button>
-  <button data-tab="puan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg>Puan</button>
-  <button data-tab="deneme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Denemeler</button>
-  <button data-tab="konular"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Konular</button>
-  <button data-tab="buddy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Koç</button>
+<nav aria-label="Bölümler">
+  <button data-tab="bugun" class="active"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>Bugün</button>
+  <button data-group="calis"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Çalış</button>
+  <button data-group="gelisim"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M8 15l4-4 3 3 5-6"/></svg>Gelişim</button>
+  <button data-view="buddy"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6"/><path d="M16 5a3.5 3.5 0 0 1 0 6.5M18 14.500c2 .8 3 2.800 3 5.500"/></svg>Buddy</button>
 </nav>
 
 <script>
@@ -563,7 +654,7 @@ const GK = (c) => ({ tar: c, cog: c, vat: c, gun: c, gk: c });
 const KPSS_SUBJ = ["tur", "mat", "tar", "cog", "vat", "gun"], KPSS_TOTAL = ["gy", "gk"];
 const MODES = {
   kpss: {
-    title: "📚 KPSS Asistanı",
+    title: "KPSS Asistanı",
     exams: [
       { id: "lisans",  name: "KPSS Lisans",           date: "2028-09-03T10:15", tentative: true },   // 2026: 6 Eylül (eylülün ilk pazarı) → 2028 tahmini
       { id: "onlisans",name: "KPSS Önlisans",         date: "2028-10-08T10:15", tentative: true },
@@ -616,7 +707,7 @@ const MODES = {
   },
 
   yks: {
-    title: "🎓 YKS Asistanı",
+    title: "YKS Asistanı",
     exams: [
       { id: "tyt", name: "YKS 2027 – TYT", date: "2027-06-19T10:15" },
       { id: "ayt", name: "YKS 2027 – AYT", date: "2027-06-20T10:15" },
@@ -675,7 +766,7 @@ const MODES = {
      AGS puanı, o yıl sınava girenlerin ortalama ve standart sapmasıyla hesaplandığından sınavdan önce kesin puan
      hesaplanamaz: bu yüzden burada puan değil NET hesaplanır (netOnly). */
   ags: {
-    title: "🍎 AGS Asistanı",
+    title: "AGS Asistanı",
     exams: [
       { id: "ags",  name: "MEB-AGS 2027",          date: "2027-05-08T10:15", prevTime: true },   // saat: 2025 ve 2026'da AGS 10.15
       { id: "oabt", name: "MEB-AGS ÖABT 2027",     date: "2027-05-09T14:45", prevTime: true },   // saat: 2025 ve 2026'da ÖABT 14.45
@@ -719,7 +810,7 @@ const MODES = {
      için kesin puan hesaplanamaz → net gösterilir (netOnly). ÖSYM konu listesi yayımlamaz: konular yaygın hazırlık
      kaynaklarındaki başlıklardır (topicsNote ile kullanıcıya söylenir), konu başına soru sayısı verilmez. */
   dgs: {
-    title: "🪜 DGS Asistanı",
+    title: "DGS Asistanı",
     exams: [
       { id: "dgs", name: "DGS 2027", date: "2027-07-18T10:15", prevTime: true },   // saat: 2026-DGS 10.15
     ],
@@ -756,7 +847,7 @@ const MODES = {
      en küçük/en büyük TASP ile hesaplandığından kesin puan sınavdan önce bilinemez → net gösterilir (netOnly).
      Buddy'de LGS YOK: kullanıcılar 8. sınıf (reşit olmayan) öğrenciler. */
   lgs: {
-    title: "🎒 LGS Asistanı",
+    title: "LGS Asistanı",
     wrongDiv: 3,
     exams: [
       { id: "lgs", name: "LGS 2027", date: "2027-06-13T09:30", prevTime: true },   // saat: 2026 LGS 1. oturum (sözel) 09.30, 2. oturum 11.30
@@ -796,7 +887,7 @@ const MODES = {
      ve ÖSYM 2027 sınav takvimi (ALES/1 18.04.2027, ALES/2 11.07.2027, ALES/3 28.11.2027). Puan o oturumun ortalama/standart
      sapmasıyla 100'lük sisteme çevrilir → net gösterilir. ÖSYM konu listesi yayımlamaz (topicsNote). */
   ales: {
-    title: "🔬 ALES Asistanı",
+    title: "ALES Asistanı",
     exams: [
       { id: "ales1", name: "ALES 2027/1", date: "2027-04-18T10:15", prevTime: true },   // saat: ALES her oturumda 10.15
       { id: "ales2", name: "ALES 2027/2", date: "2027-07-11T10:15", prevTime: true },
@@ -860,63 +951,27 @@ window.addEventListener("unhandledrejection", (ev) => showErr(ev.reason));
 const tg = window.Telegram?.WebApp;
 const inTG = !!(tg && tg.initData);                          // gerçekten Telegram içinde mi açıldı
 const can = (v) => { try { return inTG && tg.isVersionAtLeast(v); } catch(e){ return false; } };
-// Telegram teması: eski sürümler secondary_bg_color göndermez → koyu temada açık gri zemin üstüne açık yazı kalırdı.
-// Gönderilmediyse arka plan renginden (yazı rengine doğru biraz kaydırarak) türetilir.
-function themePref(){ try { const v = localStorage.getItem("theme_pref"); return v === "light" || v === "dark" ? v : "auto"; } catch(e){ return "auto"; } }
+function themePref(){ try { const v = localStorage.getItem("theme_pref"); return v === "light" || v === "auto" ? v : "dark"; } catch(e){ return "dark"; } }   // seçilmediyse Gece (koyu)
 function setThemePref(v){
-  try { v === "auto" ? localStorage.removeItem("theme_pref") : localStorage.setItem("theme_pref", v); } catch(e){}
-  if (inTG) applyTheme(); else if (window.ntTheme) window.ntTheme();
+  try { localStorage.setItem("theme_pref", v); } catch(e){}
+  if (inTG) applyTheme(); else { if (window.ntTheme) window.ntTheme(); paintChrome(); }
   if (setOpen) renderSettings();
 }
 function applyTheme(){
-  const root = document.documentElement, p = (tg && tg.themeParams) || {};
-  try { root.style.colorScheme = tg.colorScheme === "dark" ? "dark" : "light"; } catch(e){}
-  const hex = (s) => /^#[0-9a-f]{6}$/i.test(s || "") ? [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)) : null;
-  const cssVar = (n) => { try { return getComputedStyle(root).getPropertyValue(n).trim(); } catch(e){ return ""; } };
-  const bg = hex(p.bg_color || cssVar("--tg-theme-bg-color")), tx = hex(p.text_color || cssVar("--tg-theme-text-color"));
-  // Ayarlar'daki görünüm seçimi: Açık / Koyu her zaman o; Otomatik'te açık Telegram temasında uygulamanın kendi (ferah) renkleri,
-  // koyu Telegram temasında Telegram'ın renkleri
-  const pref = themePref(), dk = pref === "dark";
-  const lite = pref === "light" || (!dk && !(tg && tg.colorScheme === "dark") && !(bg && bg.reduce((a, b) => a + b, 0) / 3 < 128));
-  root.classList.toggle("lite", lite); root.classList.toggle("dk", dk);
-  if (lite || dk) try { root.style.colorScheme = lite ? "light" : "dark"; } catch(e){}
-  if (dk) {
-    root.style.removeProperty("--bg2"); root.style.removeProperty("--hint");
-    root.style.setProperty("--danger", "#ff8080"); root.style.setProperty("--ok", "#4cd68f");
-    try { if (can("6.9")) { tg.setHeaderColor("#222529"); tg.setBackgroundColor("#222529"); } else tg.setHeaderColor("secondary_bg_color"); } catch(e){}
-    return;
-  }
-  if (lite) {
-    root.style.removeProperty("--bg2"); root.style.removeProperty("--hint");
-    root.style.setProperty("--danger", "#c4262e"); root.style.setProperty("--ok", "#18794e");
-    try { if (can("6.9")) { tg.setHeaderColor("#F4F5FB"); tg.setBackgroundColor("#F4F5FB"); } else tg.setHeaderColor("secondary_bg_color"); } catch(e){}
-    return;
-  }
-  try { tg.setHeaderColor("secondary_bg_color"); if (can("6.9")) tg.setBackgroundColor("secondary_bg_color"); } catch(e){}
-  if (!(p.secondary_bg_color || cssVar("--tg-theme-secondary-bg-color")) && bg) {
-    const t = tx || (bg.reduce((a, b) => a + b, 0) / 3 < 128 ? [255, 255, 255] : [0, 0, 0]);
-    root.style.setProperty("--bg2", "#" + bg.map((c, i) => Math.round(c + (t[i] - c) * 0.07).toString(16).padStart(2, "0")).join(""));
-  } else root.style.removeProperty("--bg2");
-  // Telegram'ın soluk yazı rengi zeminde zor okunuyorsa (açık temada #999 gibi) yazı rengine doğru koyulaştır
-  const lum = (x) => { const f = (v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; return 0.2126 * f(x[0]) + 0.7152 * f(x[1]) + 0.0722 * f(x[2]); };
-  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-  const hint = hex(p.hint_color || cssVar("--tg-theme-hint-color")), bg2 = hex(p.secondary_bg_color || cssVar("--tg-theme-secondary-bg-color")) || bg;
-  root.style.removeProperty("--hint");
-  const grounds = [bg, bg2].filter(Boolean), worst = (h) => Math.min(...grounds.map(g => ratio(h, g)));
-  const toHex = (h) => "#" + h.map(v => v.toString(16).padStart(2, "0")).join("");
-  if (hint && grounds.length && tx && worst(hint) < 4.5) {
-    let h = hint;
-    for (let k = 1; k <= 10 && worst(h) < 4.5; k++) h = hint.map((v, i) => Math.round(v + (tx[i] - v) * k / 10));
-    root.style.setProperty("--hint", toHex(h));
-  }
-  // kırmızı/yeşil durum yazıları: koyu temada açık ton, açık temada koyu ton; yetmezse yazı rengine doğru kaydır
-  for (const [name, light, dark] of [["--danger", [196, 38, 46], [255, 128, 128]], ["--ok", [24, 121, 78], [76, 214, 143]]]) {
-    if (!grounds.length) { root.style.removeProperty(name); continue; }
-    const darkBg = lum(grounds[0]) < 0.18, base = darkBg ? dark : light, to = tx || (darkBg ? [255, 255, 255] : [0, 0, 0]);
-    let col = base;
-    for (let k = 1; k <= 10 && worst(col) < 4.5; k++) col = base.map((v, i) => Math.round(v + (to[i] - v) * k / 10));
-    root.style.setProperty(name, toHex(col));
-  }
+  // uygulamanın kendi renkleri kullanılır; Otomatik'te Telegram'ın açık/koyu temasına uyulur
+  const root = document.documentElement, pref = themePref();
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec((tg && tg.themeParams && tg.themeParams.bg_color) || "");
+  const tgDark = tg && tg.colorScheme ? tg.colorScheme === "dark" : !m || m.slice(1).reduce((x, y) => x + parseInt(y, 16), 0) / 3 < 128;
+  const lite = pref === "light" || (pref === "auto" && !tgDark);
+  root.classList.toggle("lite", lite); root.classList.toggle("dk", !lite);
+  try { root.style.colorScheme = lite ? "light" : "dark"; } catch(e){}
+  paintChrome();
+}
+// telefonun / Telegram'ın üst çubuğu ve zemini sayfa rengine boyanır
+function paintChrome(){
+  const page = getComputedStyle(document.documentElement).getPropertyValue("--page").trim();
+  const m = document.querySelector('meta[name="theme-color"]'); if (m && page) m.content = page;
+  if (inTG) try { if (can("6.9")) { tg.setHeaderColor(page); tg.setBackgroundColor(page); } else tg.setHeaderColor("secondary_bg_color"); } catch(e){}
 }
 // eski iOS: iki parmak hareketi (gesture) yakınlaştırmasın
 try { ["gesturestart", "gesturechange"].forEach(t => document.addEventListener(t, (e) => e.preventDefault(), { passive: false })); } catch(e){}
@@ -954,17 +1009,17 @@ const say = (m) => { popupQ.push(["say", m]); popupNext(); };
 const isTypeField = (el) => el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "file", "range"].includes(el.type)));
 document.addEventListener("focusin", (e) => {
   if (!isTypeField(e.target)) return;
-  document.body.classList.add("kb");
+  document.body.classList.add("kb"); kbSeen = false; kbT = Date.now();
   setTimeout(() => { try { if (document.activeElement === e.target) e.target.scrollIntoView({ block: "center", behavior: "smooth" }); } catch(x){} }, 300);
 });
 document.addEventListener("focusout", () => setTimeout(() => { if (!isTypeField(document.activeElement)) document.body.classList.remove("kb"); }, 50));
 // görünür alan tekrar tam boya döndüyse klavye kapanmıştır (Android geri tuşu: odak kutuda kalır)
-let fullH = 0;
+let fullH = 0, kbSeen = false, kbT = 0;   // kbSeen: klavye gerçekten açıldı (ekran kısaldı); yoksa boyu değişmeyen bir bildirim menüyü erken geri getirir
 const viewH = () => Math.round(window.visualViewport?.height || window.innerHeight || 0);
 function kbCheck(){
   const h = viewH(); if (!h) return;
   if (!document.body.classList.contains("kb")) { fullH = Math.max(fullH, h); return; }
-  if (h >= fullH * 0.9) document.body.classList.remove("kb");
+  if (h < fullH * 0.9) kbSeen = true; else if (kbSeen || Date.now() - kbT > 700) document.body.classList.remove("kb");
 }
 try { fullH = viewH(); window.visualViewport ? window.visualViewport.addEventListener("resize", kbCheck) : window.addEventListener("resize", kbCheck); } catch(e){}
 try { if (inTG) tg.onEvent("viewportChanged", (e) => { if (!e || e.isStateStable !== false) kbCheck(); }); } catch(e){}
@@ -1005,6 +1060,7 @@ const SYNC = {
   best: "reg", best_yks: "reg", best_ags: "reg", best_dgs: "reg", best_lgs: "reg", pomo: "reg", pomo_focus: "reg", pomo_break: "reg",
   topics: "map", topics_yks: "map", topics_ags: "map", topics_dgs: "map", topics_lgs: "map", attempts: "map",
   plans: "map", plans_yks: "map", plans_ags: "map", plans_dgs: "map", plans_lgs: "map", plans_ales: "map", topics_ales: "map",
+  target: "reg", target_yks: "reg", target_ags: "reg", target_dgs: "reg", target_lgs: "reg", target_ales: "reg",   // hedef puan / net
   exam_ales: "reg", ptype_ales: "reg", goal_ales: "reg", best_ales: "reg", log_ales: "cnt",
   yt: "map", yt_yks: "map", yt_ags: "map", yt_dgs: "map", yt_lgs: "map", yt_ales: "map",          // ders başına YouTube oynatma listesi
   ytw: "map", ytw_yks: "map", ytw_ags: "map", ytw_dgs: "map", ytw_lgs: "map", ytw_ales: "map",    // izlendi işaretli videolar
@@ -1354,11 +1410,11 @@ document.addEventListener("keydown", (e) => {
 new MutationObserver((ms) => { for (const m of ms) { const b = m.target; if (b.tagName === "BUTTON" && b.closest(".seg, nav, .exmenu"))
   b.setAttribute(b.closest(".exmenu") ? "aria-checked" : "aria-pressed", String(b.classList.contains("on") || b.classList.contains("active"))); } })
   .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
-document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view]").forEach(b => b.onclick = () => {
+document.querySelectorAll("#modeSeg button[data-mode], nav button[data-view]").forEach(b => b.onclick = () => {
   toggleExamMenu(null, false);
   if (setOpen && b.dataset.view !== "buddy") { closeSettings(); if (b.dataset.mode === mode) return renderMode(); }
-  // 💎 Buddy düğmesi: kapalıysa açar, açıksa kapatıp sınav sayfasına döner
-  if (b.dataset.view === "buddy") { haptic("medium"); if (buddyOpen) { closeBuddy(); return renderMode(); } return openBuddy(); }
+  // alt menüdeki Buddy: kapalıysa açar, açıksa kartlara döner
+  if (b.dataset.view === "buddy") { haptic("medium"); return buddyOpen ? bGo("browse") : openBuddy(); }
   // Buddy açıkken sınav değişirse Buddy'de kalınır, o sınavın kartları gösterilir
   if (buddyOpen) { bScrollY = 0; return bSetExam(b.dataset.mode); }
   if (b.dataset.mode === mode) return;
@@ -1367,12 +1423,28 @@ document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view
 });
 
 /* ---------- Sekmeler ---------- */
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x===b));
-  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id==="tab-"+b.dataset.tab));
-  haptic(); if (b.dataset.tab==="deneme") renderAttempts(); if (b.dataset.tab==="buddy") renderBuddy();
-  window.scrollTo(0,0);
-});
+// Alt menü 4 bölüm: Bugün · Çalış (Pomodoro, Plan, Konular) · Gelişim (Puan, Denemeler) · Buddy (ayrı sayfa)
+const GROUPS = { calis: ["sayac", "buddy", "konular"], gelisim: ["puan", "deneme"] };
+const lastTab = { calis: "sayac", gelisim: "puan" };   // bölüme dönünce kalınan alt sekme açılır
+let curTab = "bugun";
+const groupOf = (t) => Object.keys(GROUPS).find(g => GROUPS[g].includes(t)) || "";
+function markTabs(){
+  const g = groupOf(curTab);
+  document.querySelectorAll("nav button").forEach(x => { const on = buddyOpen ? x.dataset.view === "buddy" : g ? x.dataset.group === g : x.dataset.tab === curTab; x.classList.toggle("active", on); });
+  document.querySelectorAll(".subseg button").forEach(x => x.classList.toggle("on", x.dataset.tab === curTab));
+  subCalis.hidden = g !== "calis"; subGelisim.hidden = g !== "gelisim";
+  document.body.classList.toggle("sub", !!buddyOpen); document.body.classList.toggle("set", !!setOpen); document.body.classList.toggle("home", !buddyOpen && !setOpen);
+}
+function showTab(t){
+  if (setOpen) closeSettings();
+  if (buddyOpen) { bScrollY = 0; closeBuddy(); renderMode(); }   // yeni bölüm en üstten açılır
+  curTab = t; const g = groupOf(t); if (g) lastTab[g] = t;
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.id === "tab-" + t));
+  markTabs();
+  if (t === "deneme") renderAttempts(); if (t === "buddy" || t === "bugun") renderBuddy();
+  bScrollY = 0; window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav button[data-tab], nav button[data-group], .subseg button").forEach(b => b.onclick = () => { haptic(); showTab(b.dataset.tab || lastTab[b.dataset.group]); });
 
 /* ---------- Geri sayım ---------- */
 function currentExam(){
@@ -1399,13 +1471,13 @@ function tick(){
   examName.textContent = ex.name;
   // prevTime: 2027 saati henüz duyurulmadı → geçen yılki saat kullanılır, ekranda not yazılmaz (kılavuz çıkınca güncellenir)
   // sadece tarih (gün adı ve saat yazılmaz; geri sayım yine sınav saatine göre)
-  examDateTxt.textContent = target.toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" }) + (ex.tentative ? " · 📌 tahmini tarih" : "");
+  examDateTxt.textContent = target.toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" }) + (ex.tentative ? " · tahmini tarih" : "");
   const ms = Math.max(0, target - new Date());
   const d = Math.floor(ms/864e5), h = Math.floor(ms/36e5)%24, m = Math.floor(ms/6e4)%60, s = Math.floor(ms/1e3)%60;
   cdD.textContent=d; cdH.textContent=h; cdM.textContent=m; cdS.textContent=s;
   const examToday = dayKey(target) === dayKey();
   cdExtra.textContent = ms === 0
-    ? (examToday ? "Sınav günü, başarılar! 🍀" : "Bu sınavın tarihi geçti. ✏️ Değiştir'den yeni sınavını seç.")
+    ? (examToday ? "Sınav günü, başarılar! 🍀" : "Bu sınavın tarihi geçti. Değiştir'den yeni sınavını seç.")
     : d === 0 ? `Sınava ${h} saat ${m} dakika kaldı. Başarılar! 🍀`
     : d < 7 ? `Sınava ${d} gün kaldı, son tekrarlarını yap! 💪`
     : `≈ ${Math.floor(d/7)} hafta${d >= 30 ? ` · ${Math.floor(d/30)} ay` : ""} · günde 3 saatle ~${d*3} saat çalışma`;
@@ -1450,7 +1522,7 @@ function pomoDraw(){
 function pomoToggle(){ pomo.running ? pomoStop() : pomoStart(); haptic("medium"); }
 function pomoStart(){
   buddyPing();   // günün ilk bildirimi: sunucu oturumun gerçekten geçen süresini buradan ölçer
-  pomo.running = true; pomo.end = Date.now() + pomo.left*1000; pomoBtn.textContent = "⏸ Duraklat";
+  pomo.running = true; pomo.end = Date.now() + pomo.left*1000; pomoBtn.textContent = "Duraklat"; renderToday();
   pomo.mode = mode;   // dakikalar oturumu başlattığın sınava yazılır (arada sınav değiştirilse de)
   try { if (can("6.2")) tg.enableClosingConfirmation(); } catch(e){}
   pomo.timer = setInterval(() => {
@@ -1459,7 +1531,7 @@ function pomoStart(){
   }, 250);
 }
 function pomoStop(){
-  pomo.running = false; clearInterval(pomo.timer); pomoBtn.textContent = "▶ Başlat";
+  pomo.running = false; clearInterval(pomo.timer); pomoBtn.textContent = "Başlat"; renderToday();
   try { if (can("6.2")) tg.disableClosingConfirmation(); } catch(e){}
 }
 function pomoReset(){ pomoStop(); pomo.left = pomo.total; pomoDraw(); }
@@ -1511,12 +1583,9 @@ function renderScoreInputs(){
     const multi = g && ids.filter(x => tests[x][3] === g).length > 1;   // grubun tek testi varsa başlık gereksiz
     const head = multi && g !== lastGroup ? `<div class="grouphead">${groups[g]} <span class="muted" id="gsum_${g}"></span></div>` : "";
     lastGroup = g || null;
-    return `${head}<div>
-      <div class="row" style="justify-content:space-between"><b style="font-size:14px">${name}</b><span class="pill">${q} soru</span></div>
-      <div class="grid2" style="margin-top:6px">
-        <div><label>Doğru</label><input type="number" inputmode="numeric" min="0" max="${q}" data-t="${id}" data-i="0" value="${d}" placeholder="0"></div>
-        <div><label>Yanlış</label><input type="number" inputmode="numeric" min="0" max="${q}" data-t="${id}" data-i="1" value="${y}" placeholder="0"></div>
-      </div></div>`;
+    return `${head}<div class="subj"><div class="sn"><b>${name}</b><span class="pill">${q} soru</span></div>
+      ${[["Doğru", d], ["Yanlış", y]].map(([l, v], i) => `<div><label for="in_${id}_${i}">${l}</label><input id="in_${id}_${i}" type="number" inputmode="numeric" min="0" max="${q}" data-t="${id}" data-i="${i}" value="${v}" placeholder="0"></div>`).join("")}
+      <div class="bar" aria-hidden="true"><i id="bar_${id}" style="width:0"></i></div></div>`;
   }).join("");
   scoreInputs.querySelectorAll("input").forEach(el => el.oninput = () => {
     const v = vals[el.dataset.t] || ["", ""]; v[+el.dataset.i] = el.value; vals[el.dataset.t] = v;
@@ -1569,6 +1638,7 @@ function obpBonus(){
 function calc(){
   const { nets, raw } = scoreFor(ptype.value), t = curType();
   netTotal.textContent = fmt(nets.reduce((a,n)=>a+n.net,0), 2);
+  for (const n of nets) { const i = document.getElementById("bar_" + n.id); if (i) i.style.width = Math.max(0, Math.min(100, (n.d - n.y / (M().wrongDiv || 4)) / n.q * 100)) + "%"; }
   scoreLbl.parentElement.style.display = t.netOnly ? "none" : "";
   scoreLbl.textContent = t.netOnly ? "" : `${tname(ptype.value)} (${t.year} verisi)`;
   scoreVal.textContent = raw === null || t.netOnly ? "—" : fmt(raw, 5);
@@ -1686,8 +1756,8 @@ function renderDistSeg(){
 }
 function renderDist(k){
   const D = M().dists[k], subs = M().subjects.filter(s => D.groups.includes(s.group)), max = Math.max(...subs.map(s=>s.q));
-  distBars.innerHTML = subs.map(s=>`<div class="distrow"><span>${s.name}</span>
-    <div class="bar" style="height:14px"><i style="width:${s.q/max*100}%"></i></div><b>${s.q}</b></div>`).join("")
+  distBars.innerHTML = subs.map(s=>`<div class="distrow"><span>${s.name}</span><b>${s.q}</b>
+    <div class="bar" aria-hidden="true"><i style="width:${s.q/max*100}%"></i></div></div>`).join("")
     + `<p class="muted" style="margin:6px 0 0">${D.foot}</p>`;
 }
 
@@ -1701,7 +1771,7 @@ function renderTopics(){
     all += s.topics.length; ok += c;
     return `<details ${store.get(key("open_"+si),false)?"open":""} data-si="${si}">
       <summary><span>${s.name} <span class="pill">${s.q} soru</span></span><span class="muted">${c}/${s.topics.length}</span></summary>
-      <div class="bar" style="margin:8px 0 4px;height:5px"><i style="width:${c/s.topics.length*100}%"></i></div>
+      <div class="bar" style="margin:4px 0 6px"><i style="width:${c/s.topics.length*100}%"></i></div>
       ${s.topics.map(([t,q],ti)=>`<label class="topic ${done[si+"_"+ti]?"done":""}">
         <input type="checkbox" data-k="${si}_${ti}" ${done[si+"_"+ti]?"checked":""}><span class="t">${t}</span>${q?`<span class="q">~${q} soru</span>`:""}</label>`).join("")}
       ${ytBlock(si)}
@@ -1741,7 +1811,7 @@ function ytBlock(si){
   const w = store.get(key("ytw"), {}), seen = pl.items.filter(([v]) => w[v]).length, all = pl.items.length;
   const list = ytOpen[si] ? pl.items : pl.items.slice(0, YT_SHOW);
   return `<div class="ytbox" data-yt="${si}">${head(esc(pl.title), `<span class="muted" style="font-weight:600">${seen}/${all}</span>`)}
-      <div class="bar" style="margin:0 0 8px;height:5px"><i style="width:${all ? seen / all * 100 : 0}%"></i></div>
+      <div class="bar" style="margin:0 0 8px"><i style="width:${all ? seen / all * 100 : 0}%"></i></div>
       ${all ? "" : `<p class="muted" style="margin:0;font-size:13px">Bu listede izlenebilir video yok.</p>`}
       ${list.map(([v, t], i) => `<div class="ytv ${w[v] ? "done" : ""}"><input type="checkbox" data-ytv="${v}" aria-label="İzledim" ${w[v] ? "checked" : ""}>
         <button onclick="ytPlay('${v}','${pl.id}')">${esc(t)}</button><span class="no">${i + 1}</span></div>`).join("")}
@@ -1792,12 +1862,12 @@ function renderAttempts(){
   attSeg.style.display = types.length > 1 ? "flex" : "none";
   attSeg.innerHTML = types.map(t => `<button class="${t === sel ? "on" : ""}" data-t="${t}">${tname(t)} (${modeList.filter(a => a.p === t).length})</button>`).join("");
   attSeg.querySelectorAll("button").forEach(b => b.onclick = () => { attType[mode] = b.dataset.t; haptic(); renderAttempts(); });
-  attTitle.textContent = `📈 ${mode.toUpperCase()}${sel && tname(sel) !== mode.toUpperCase() ? " " + tname(sel) : ""} Deneme Gelişimi`;
-  stCount.textContent = list.length;
+  attTitle.textContent = `${mode.toUpperCase()}${sel && tname(sel) !== mode.toUpperCase() ? " " + tname(sel) : ""} Deneme Gelişimi`;
+  stCount.textContent = list.length; renderTarget(sel, list.at(-1));
   const netOnly = sel ? !!M().types[sel]?.netOnly : Object.values(M().types).every(t => t.netOnly);   // deneme yoksa sınava göre
   stLastL.textContent = netOnly ? "Son net" : "Son puan"; stBestL.textContent = netOnly ? "En yüksek net" : "En yüksek";
   if (!list.length){
-    chart.innerHTML = `<p class="muted">Henüz ${mode.toUpperCase()} denemesi yok. Puan sekmesinde hesaplayıp "Denemeye kaydet"e bas.</p>`;
+    chart.innerHTML = `<p class="muted">Henüz ${mode.toUpperCase()} denemesi yok. Puan bölümünde hesaplayıp "Kaydet"e bas.</p>`;
     attemptList.innerHTML = subjNets.innerHTML = ""; stLast.textContent = stBest.textContent = stAvg.textContent = "—"; return;
   }
   stLast.textContent = fmt(list.at(-1).sc, 2);
@@ -1808,25 +1878,27 @@ function renderAttempts(){
   const x = i => P + (pts.length===1 ? (W-2*P)/2 : i*(W-2*P)/(pts.length-1));
   const y = v => H - P - (v-lo)/(hi-lo||1)*(H-2*P);
   const path = pts.map((a,i)=>`${i?"L":"M"}${x(i).toFixed(1)},${y(a.sc).toFixed(1)}`).join("");
-  chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
-    <line x1="${P}" x2="${W-P}" y1="${H-P}" y2="${H-P}" stroke="var(--hint)" stroke-opacity=".3"/>
-    <text x="2" y="${y(hi)+4}" font-size="10" fill="var(--hint)">${hi}</text>
-    <text x="2" y="${y(lo)+4}" font-size="10" fill="var(--hint)">${lo}</text>
-    <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
-    ${pts.map((a,i)=>`<circle cx="${x(i)}" cy="${y(a.sc)}" r="4" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>`).join("")}
+  const li = pts.length - 1, lx = x(li), ly = y(pts[li].sc);
+  chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block" role="img" aria-label="Son ${pts.length} deneme grafiği">
+    ${[lo, (lo + hi) / 2, hi].map(v => `<line x1="${P}" x2="${W-P+10}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/>`).join("")}
+    <text x="0" y="${y(hi)+4}" font-size="11" fill="var(--hint)">${hi}</text>
+    <text x="0" y="${y(lo)+4}" font-size="11" fill="var(--hint)">${lo}</text>
+    <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    ${pts.map((a,i)=>`<circle cx="${x(i)}" cy="${y(a.sc)}" r="${i === li ? 7 : 4.5}" fill="${i === li ? "var(--text)" : "var(--bg)"}" stroke="${i === li ? "var(--bg)" : "var(--accent)"}" stroke-width="2.5"/>`).join("")}
+    <text x="${Math.min(W - 2, lx + 14)}" y="${ly - 13}" text-anchor="end" font-size="14" font-weight="800" fill="var(--text)" stroke="var(--bg)" stroke-width="4" paint-order="stroke">${fmt(pts[li].sc, 2)}</text>
   </svg><p class="muted" style="margin:0;text-align:center">Son ${pts.length} deneme · ${netOnly ? "toplam net" : "ham puan"}</p>`;
   const T = M().tests, short = id => (T[id] && T[id][2]) || id;
   // Ders ders: son deneme ve aynı türdeki bir önceki denemeyle fark
   const last = list.at(-1), prev = list.slice(0, -1).reverse().find(a => a.p === last.p && a.s);
   const rows = compareS(last.s, prev?.s), hasPrev = rows.some(r => r.p !== undefined);
-  subjNets.innerHTML = !last.s ? "" : `<h2 style="margin:14px 0 6px;font-size:15px">📚 Son deneme · ders ders</h2>
+  subjNets.innerHTML = !last.s ? "" : `<h2 style="margin:14px 0 6px;font-size:15px">Son deneme · ders ders</h2>
     <table><tr><th>Ders</th><th style="text-align:right">Net</th><th style="text-align:right">${hasPrev ? "Önceki" : ""}</th><th style="text-align:right">${hasPrev ? "Fark" : ""}</th></tr>` +
     rows.map(({ label, n, p, total }) => {
       const d = p === undefined ? null : n - p;
       const col = d === null || Math.abs(d) < 0.005 ? "var(--hint)" : d > 0 ? "var(--ok)" : "var(--danger)";
       return `<tr${total ? ' style="font-weight:600"' : ""}><td>${esc(label)}</td><td style="text-align:right"><b>${fmt(n, 2)}</b></td>
         <td style="text-align:right" class="muted">${p === undefined ? "" : fmt(p, 2)}</td>
-        <td style="text-align:right;color:${col};font-weight:600">${d === null ? "" : (d > 0.004 ? "▲ +" : d < -0.004 ? "▼ " : "") + fmt(d, 2)}</td></tr>`;
+        <td style="text-align:right;color:${col};font-weight:600;white-space:nowrap">${d === null ? "" : (d > 0.004 ? "▲+" : d < -0.004 ? "▼" : "") + fmt(d, 2)}</td></tr>`;
     }).join("") + `</table>`;
   // eskiden yeniye (Deneme 1 en üstte); çok deneme varsa en son 50'si, öncekiler düğmeyle açılır
   const shown = list.slice(-attShow), more = list.length - shown.length;
@@ -1835,7 +1907,7 @@ function renderAttempts(){
     shown.map(a=>`<tr class="${a.s ? "hassub" : ""}">
       <td class="attname">${esc(a.n)}<div class="muted" style="font-size:11px">${new Date(a.t).toLocaleDateString("tr-TR")}</div></td>
       <td>${esc(tname(a.p))}</td><td>${netOnly ? `<b>${fmt(a.net, 2)}</b>` : fmt(a.net, 2)}</td><td>${netOnly ? "" : `<b>${fmt(a.sc, 2)}</b>`}</td>
-      <td><button class="small ghost" onclick="delAttempt(${+a.t})" aria-label="Denemeyi sil">🗑</button></td></tr>
+      <td><button class="small ghost ibtn" onclick="delAttempt(${+a.t})" aria-label="Denemeyi sil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></td></tr>
       ${a.s ? `<tr class="subrow"><td colspan="5">${Object.entries(a.s).map(([id, n]) => `<span class="chip">${esc(short(id))} <b>${fmt(n, 2)}</b></span>`).join("")}</td></tr>` : ""}`).join("") + `</table>`;
 }
 let attShow = 50;   // listede gösterilen deneme sayısı (çok deneme varken sayfa ağırlaşmasın)
@@ -2105,7 +2177,7 @@ function resetCoach(what){
   };
   ask(q, go);
 }
-function goPomodoro(){ document.querySelector('nav button[data-tab="sayac"]').click(); setTimeout(() => pomoBtn.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }
+function goPomodoro(){ showTab("sayac"); setTimeout(() => pomoBtn.scrollIntoView({ behavior: "smooth", block: "center" }), 50); }
 function renderBuddy(){
   const goal = getGoal(), log = getLog(), today = log[dayKey()] || 0, { cur, best } = streaks();
   const meta = planMeta(), tp = renderPlan(meta), ta = activeTasks(tp), doneCount = ta.filter(t => tp.done.includes(t.id)).length;
@@ -2121,14 +2193,14 @@ function renderBuddy(){
   // Buddy'nin mesajı
   const name = esc(inTG ? tg.initDataUnsafe?.user?.first_name || "" : "");
   let msg;
-  if (today === 0) msg = `${name ? name + ", b" : "B"}ugün henüz başlamadık. ${cur ? `${cur} günlük serin var, bozmayalım! ` : ""}25 dakikalık bir odakla başlayalım mı? <br><button class="small" style="margin-top:8px" onclick="goPomodoro()">▶ Pomodoro'ya git</button>`;
+  if (today === 0) msg = `${name ? name + ", b" : "B"}ugün henüz başlamadık. ${cur ? `${cur} günlük serin var, bozmayalım! ` : ""}25 dakikalık bir odakla başlayalım mı? <br><button class="small" style="margin-top:12px" onclick="goPomodoro()">Pomodoro'ya git</button>`;
   else if (today < goal) msg = `Güzel gidiyorsun! 💪 Hedefe <b>${goal - today} dk</b> kaldı. ${today < STREAK_MIN() ? `Seri için en az ${STREAK_MIN()} dk lazım.` : "Bugünün serisi kazanıldı ✅"}`;
   else msg = `Bugünkü hedef tamam! 🎉 ${cur >= 3 ? `${cur} gündür üst üste çalışıyorsun, harikasın.` : "Böyle devam!"}`;
   if (doneCount === plan.tasks.length && plan.tasks.length) msg += "<br>Planın da bitti, dinlenmeyi hak ettin 🌙";
   bdMsg.innerHTML = msg;
   // plan
   bdPace.textContent = !meta.remaining ? "Tüm konuları bitirdin! 🎉 Artık tekrar ve deneme zamanı."
-    : meta.passed ? `${meta.remaining} konu kaldı · sınav tarihin geçti, Sayaç'tan yeni sınavını seç.`
+    : meta.passed ? `${meta.remaining} konu kaldı · sınav tarihin geçti, Bugün sayfasından yeni sınavını seç.`
     : `${meta.remaining} konu kaldı · sınava ${meta.daysLeft} gün · günde ~${meta.perDay} konu` + (meta.review ? ` (son ${meta.review} gün tekrar ve denemeye ayrıldı)` : "");
   // bu hafta: Pazartesi → Pazar, bugünün sütununda "Bugün" yazar, gelecek günler boş kalır
   const vals7 = [...Array(7)].map((_, i) => log[dayKey(daysAgo(6 - i))] || 0);   // son 7 gün (ortalama için)
@@ -2140,8 +2212,8 @@ function renderBuddy(){
   const weekTotal = wv.reduce((a, v) => a + (v || 0), 0);
   bdWeek.innerHTML = `<div class="week" style="height:${BH + 14}px"><div class="goal" style="bottom:${goal / max * BH}px"></div>` + wv.map(v =>
     `<div class="col"><span class="d">${v || ""}</span>${v === null ? "" : `<div class="b ${v >= goal ? "hit" : ""}" style="height:${Math.round(v / max * BH)}px"></div>`}</div>`).join("") + `</div>
-    <div class="week" style="height:auto;margin-top:4px">${names.map((n, i) => `<span class="d" style="text-align:center${i === todayIdx ? ";color:var(--accent);font-weight:700" : ""}">${i === todayIdx ? "Bugün" : n}</span>`).join("")}</div>
-    <p class="muted" style="margin:8px 0 0">Bu hafta toplam <b>${Math.floor(weekTotal / 60)} sa ${weekTotal % 60} dk</b> · turuncu çizgi günlük hedefin</p>`;
+    <div class="week" style="height:auto;margin-top:4px">${names.map((n, i) => `<span class="d" style="text-align:center${i === todayIdx ? ";color:var(--text);font-weight:800" : ""}">${i === todayIdx ? "Bugün" : n}</span>`).join("")}</div>
+    <p class="muted" style="margin:8px 0 0">Bu hafta toplam <b>${Math.floor(weekTotal / 60)} sa ${weekTotal % 60} dk</b> · kesik çizgi günlük hedefin</p>`;
   // notlar
   const tips = [], subjects = M().subjects, td = store.get(key("topics"), {});
   const prog = subjects.map((s, si) => ({ s, p: s.topics.filter((_, ti) => td[si + "_" + ti]).length / s.topics.length }));
@@ -2170,15 +2242,54 @@ function renderBuddy(){
   }
   if (plan.perDay > 4) tips.push(`⚠️ Bu tempoyla konular yetişmeyebilir. Günde ${plan.perDay} konu gerekiyor, çalışma süreni artırmayı düşün.`);
   bdTips.innerHTML = tips.map(t => `<div class="tip">${t}</div>`).join("");
+  renderToday();
 }
+/* ---------- Bugün: günün hedefi (halka), sıradaki görev, bugünün planı ---------- */
+const nextTask = () => { const p = todayPlan(); return activeTasks(p).find(t => !p.done.includes(t.id)) || null; };
+function renderToday(){
+  const goal = getGoal(), today = getLog()[dayKey()] || 0, p = todayPlan(), a = activeTasks(p), done = a.filter(t => p.done.includes(t.id)).length, next = nextTask(), cur = streaks().cur;
+  const v = Math.min(1, today / goal); dayArc.style.strokeDashoffset = 741.42 * (1 - v); dayArc.style.opacity = v ? 1 : 0;   // 0'da yuvarlak uç nokta gibi görünmesin
+  tdMin.textContent = `Bugün ${today} / ${goal} dakika`;
+  tdPct.textContent = a.length ? `${done} / ${a.length} bitti` : "";
+  tdPlan.innerHTML = a.length ? a.map(t => `<div class="plan ${p.done.includes(t.id) ? "done" : ""}"><label class="ptick"><input type="checkbox" data-td="${esc(t.id)}" ${p.done.includes(t.id) ? "checked" : ""}><span class="t">${esc(t.title)}<span class="sub">${esc(t.sub)}</span></span></label></div>`).join("")
+    : `<p class="muted">Bugün için görev kalmadı.</p>`;
+  tdPlan.querySelectorAll("input[data-td]").forEach(el => el.onchange = () => togglePlan(dayKey(), el.dataset.td, el.checked));
+  tdGo.innerHTML = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg><span>${pomo.running ? "Çalışmaya dön" : today || done ? "Devam et" : "Çalışmaya başla"}</span>`;
+  pomoTask.textContent = next ? "Sıradaki: " + next.title : "Bugünün planı bitti";
+  hStreak.style.display = cur ? "" : "none"; hStreakN.textContent = cur + " gün"; hStreak.setAttribute("aria-label", `${cur} gün üst üste çalıştın, planı aç`);
+}
+// büyük düğme: Pomodoro'yu açar ve odak süresini başlatır (çalışıyorsa sadece açar)
+function startNext(){
+  showTab("sayac");
+  if (pomo.running) return haptic();
+  if (pomoKind !== "focus") document.querySelector('#pomoMode button[data-kind="focus"]').click();
+  pomoToggle();
+}
+/* ---------- Hedef puan / net ---------- */
+const TARGET = { kpss: { min: 50, max: 100, step: 1, def: 80, unit: "puan" }, yks: { min: 150, max: 500, step: 5, def: 350, unit: "puan" }, ags: { min: 10, max: 80, step: 1, def: 55, unit: "net" },
+  dgs: { min: 10, max: 100, step: 1, def: 60, unit: "net" }, ales: { min: 10, max: 100, step: 1, def: 60, unit: "net" }, lgs: { min: 10, max: 90, step: 1, def: 65, unit: "net" } };
+const tgtPct = (T, v) => (v - T.min) / (T.max - T.min) * 100;
+const tgtFill = (el) => el.style.setProperty("--p", (el.value - el.min) / (el.max - el.min) * 100 + "%");
+const tgtRange = (id, m, v, attr) => { const T = TARGET[m]; return `<input type="range" id="${id}" min="${T.min}" max="${T.max}" step="${T.step}" value="${v}" style="--p:${tgtPct(T, v)}%" ${attr}>`; };
+function renderTarget(sel, last){
+  if (document.activeElement && document.activeElement.id === "tgtIn") return;   // kaydırırken yeniden çizilmesin
+  const T = TARGET[mode], v = +store.get(key("target"), 0), has = v >= T.min && v <= T.max;
+  tgtBox.style.display = sel === "OABT" ? "none" : "";   // hedef AGS neti içindir; ÖABT ayrı bir test
+  const d = has && last ? v - last.sc : null;
+  tgtBox.innerHTML = `<div class="r"><h2 style="margin:0"><label for="tgtIn" style="all:unset">Hedef ${T.unit === "net" ? "netin" : "puanın"}</label></h2><span class="big" id="tgtV">${has ? v : "–"}</span></div>
+    ${tgtRange("tgtIn", mode, has ? v : T.def, `oninput="tgtV.textContent=this.value;tgtFill(this)" onchange="setTarget(+this.value)"`)}
+    <p class="muted" id="tgtTxt" style="margin:0">${!has ? "Kaydırıp hedefini seç." : d === null ? "Deneme kaydedince hedefine ne kadar kaldığını burada göreceksin."
+      : d <= 0.004 ? "Son denemende hedefine ulaştın, tebrikler!" : `Son denemene göre hedefine <b>${fmt(d, 2)}</b> ${T.unit} kaldı.`}</p>`;
+}
+function setTarget(v){ store.set(key("target"), v); haptic(); try { document.activeElement.blur(); } catch(e){} renderAttempts(); }
 
 /* ---------- Mod çizimi & başlat ---------- */
 function renderMode(){
   mode = MODES[store.get("mode", mode)] ? store.get("mode", mode) : "kpss";
-  document.querySelectorAll("#modeSeg button[data-mode], #modeSeg button[data-view]").forEach(b => b.classList.toggle("on", buddyOpen ? b.dataset.view === "buddy" : b.dataset.mode === mode));
-  examPick.classList.toggle("on", !buddyOpen);
-  examPick.textContent = `${M().title.split(" ")[0]} ${mode.toUpperCase()} ▾`;
-  appTitle.textContent = buddyOpen ? "💎 Buddy" : M().title;
+  document.querySelectorAll("#modeSeg button[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  markTabs();
+  examPick.textContent = `${mode.toUpperCase()} ▾`;
+  appTitle.textContent = buddyOpen ? "Buddy" : M().title;
   if (buddyOpen) renderBuddyView();
   examSelect.innerHTML = M().exams.map(e=>`<option value="${e.id}">${e.name}</option>`).join("");
   examSelect.value = store.get(key("exam"), {}).id || M().exams[0].id;
@@ -2192,7 +2303,7 @@ function renderMode(){
   scoreNote.textContent = M().note;
   // AGS'de puan değil net hesaplanır; soru sayıları "son yılların ortalaması" değil kılavuzdaki ağırlıklardan
   const netOnlyMode = Object.values(M().types).every(t => t.netOnly);
-  scoreHead.textContent = netOnlyMode ? "🧮 Net Hesaplama" : "🧮 Puan Hesaplama";
+  scoreHead.textContent = netOnlyMode ? "Net Hesaplama" : "Puan Hesaplama";
   ptypeLbl.textContent = netOnlyMode ? "Test" : "Puan türü";
   distNote.style.display = netOnlyMode ? "none" : "";
   tick(); renderScoreInputs(); renderDistSeg(); renderTopics(); renderAttempts(); renderBuddy();
@@ -2256,15 +2367,14 @@ function openBuddy(){
   if (!buddyOpen) { bScrollY = window.scrollY; if (!fromSet) navPush(); }   // dönünce kalınan yere gelinsin
   buddyOpen = true;
   try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.onClick(bBack); tg.BackButton.show(); } } catch(e){}
-  document.querySelector("main").style.display = "none"; document.querySelector("nav").style.display = "none";
-  buddyView.style.display = "block"; appTitle.textContent = "💎 Buddy";
-  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.view === "buddy"));
+  document.querySelector("main").style.display = "none"; markTabs();
+  buddyView.style.display = "block"; appTitle.textContent = "Buddy";
   toggleExamMenu(null, false);
   window.scrollTo(0, 0); renderBuddyView(true);
 }
 function closeBuddy(){
   buddyOpen = false;
-  document.querySelector("main").style.display = ""; document.querySelector("nav").style.display = "";
+  document.querySelector("main").style.display = ""; markTabs();
   buddyView.style.display = "none"; appTitle.textContent = M().title;
   document.querySelectorAll(".bov").forEach(x => x.remove());
   try { if (can("6.1")) { tg.BackButton.offClick(bBack); tg.BackButton.hide(); } } catch(e){}
@@ -2286,22 +2396,22 @@ async function renderBuddyView(refresh){
   document.querySelectorAll("#bSub button").forEach(b => b.classList.toggle("on", b.dataset.v === B.view));
   if (mode === "lgs") {   // 8. sınıf öğrencileri reşit değil: yabancılarla fotoğraf/kullanıcı adı paylaşılan Buddy kapalı
     bNotice.style.display = "block"; bApp.style.display = "none";
-    bNotice.innerHTML = `<h2>🔒 Buddy LGS'de kapalı</h2><p style="margin:0"><b>Küçük çocukların güvenliği için Buddy LGS'de kapalıdır.</b></p>
+    bNotice.innerHTML = `<h2>Buddy LGS'de kapalı</h2><p style="margin:0"><b>Küçük çocukların güvenliği için Buddy LGS'de kapalıdır.</b></p>
       <p class="muted" style="margin:8px 0 0">Buddy, tanımadığın kişilerle fotoğraf ve kullanıcı adı paylaşılabilen bir bölüm. Bu yüzden 8. sınıf öğrencilerine açık değil.</p>
       <p class="muted" style="margin:8px 0 0">Arkadaşlarınla birlikte çalışmak istersen uygulamayı onlarla paylaşabilir, sayacı ve koçu birlikte kullanabilirsiniz. 💪</p>`;
     return;
   }
   if (!bReady()) {
     bNotice.style.display = "block"; bApp.style.display = "none";
-    if (!inTG && CONFIG.API) { bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">Buddy için giriş yapmalısın.</p>`; return showGate(); }
-    bNotice.innerHTML = `<h2>💎 Buddy</h2><p class="muted" style="margin:0">Buddy çok yakında burada! 🚀</p>`;
+    if (!inTG && CONFIG.API) { bNotice.innerHTML = `<h2>Buddy</h2><p class="muted" style="margin:0">Buddy için giriş yapmalısın.</p>`; return showGate(); }
+    bNotice.innerHTML = `<h2>Buddy</h2><p class="muted" style="margin:0">Buddy çok yakında burada! 🚀</p>`;
     return;
   }
   bNotice.style.display = "none"; bApp.style.display = "block";
   if (B.deckExam !== mode) { B.deck = []; B.form = null; B.err = ""; B.gen++; B.loading = false; B.deckExam = mode; }   // üstteki KPSS/YKS ya da başka cihazdan sınav değiştiyse
   // sunucu cevap verene kadar en son bilinen moda (ücretsiz/ücretli) göre etiketler
   const lastFree = store.get("bfree", true);
-  bSub.querySelector('[data-v="shop"]').textContent = (B.me ? B.me.free : lastFree) ? "🎁 Davet" : "💎 Hak";
+  bSub.querySelector('[data-v="shop"]').textContent = (B.me ? B.me.free : lastFree) ? "Davet" : "Hak";
   if (!B.me || refresh) {
     bBody.innerHTML = `<div class="bempty"><div class="e">⏳</div><p class="muted">Yükleniyor…</p></div>`;
     const g = B.gen;
@@ -2309,7 +2419,7 @@ async function renderBuddyView(refresh){
     catch(e){ if (!bReady()) return renderBuddyView(); if (g === B.gen) bBody.innerHTML = bErrorBox(e); return; }   // oturum düştüyse giriş ekranı
     if (g !== B.gen) return;   // bu arada başka sekmeye geçildi; o sekme kendini çizdi
   }
-  bSub.querySelector('[data-v="shop"]').textContent = B.me.free ? "🎁 Davet" : "💎 Hak";
+  bSub.querySelector('[data-v="shop"]').textContent = B.me.free ? "Davet" : "Hak";
   bSub.style.display = B.me.adult === false ? "none" : "";
   if (B.me.adult === false) return bAdultView();
   ({ browse: bBrowse, mine: bMineView, opened: bOpened, shop: bShop })[B.view]();
@@ -2386,7 +2496,7 @@ function bLoginView(){
   if (BL.nonce && !waiting) { BL.nonce = ""; bLoginSave(); BL.err = BL.err || "Giriş süresi doldu. Tekrar dene."; }
   const errP = BL.err ? `<p id="bLoginErr" style="color:var(--danger);margin:0 0 10px">${esc(BL.err)}</p>` : "";
   gateBody.innerHTML = waiting
-    ? `<h2>🔐 Telegram'da onayla</h2>
+    ? `<h2>Telegram'da onayla</h2>
        <ol style="margin:0 0 12px;padding-left:20px"><li>Telegram'da <b>@${esc(bBotName())}</b> açıldı. <b>Başlat</b>'a bas.</li>
          <li><b>✅ Girişi onayla</b>'ya bas.</li><li>Botun verdiği <b>6 haneli kodu</b> buraya yaz.</li></ol>
        ${errP}
@@ -2406,11 +2516,12 @@ function bLoginHome(errP){
           oninput="BL.emailDraft=this.value" onkeydown="if(event.key==='Enter')bEmailStart()">
         <div class="grid2"><button class="ghost" onclick="BL.mode='';BL.err='';bLoginView()">Vazgeç</button><button id="bEmailSend" onclick="bEmailStart()" ${dis}>Kod gönder</button></div>
         <p class="muted" style="margin:0;font-size:12px">Şifre gerekmez: e-postana 6 haneli bir kod göndeririz. Hesabın yoksa kendiliğinden açılır.</p></div>`
-    : `<button id="bEmailBtn" class="ghost" style="width:100%" onclick="bEmailOpen()" ${dis}>✉️ E-posta ile giriş / kayıt</button>`;
-  return `<h2>👋 Hoş geldin!</h2>
-     <p style="margin:0 0 12px">Başlamak için giriş yap. Çalışma verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz.</p>
+    : `<button id="bEmailBtn" class="ghost" style="width:100%" onclick="bEmailOpen()" ${dis}>E-posta ile giriş / kayıt</button>`;
+  const plan = obPending();
+  return `<h2>${plan ? "Planını kaydet" : "Hoş geldin!"}</h2>
+     <p style="margin:0 0 12px">${plan ? `${plan.mode.toUpperCase()} planın hazır. Giriş yap, planın ve çalışmaların hesabında saklansın.` : "Başlamak için giriş yap. Çalışma verilerin hesabına kaydedilir; telefon değiştirsen de kaybolmaz."}${plan ? ` <button class="linkbtn" id="obEdit" onclick="obEditPlan()">Planı değiştir</button>` : ""}</p>
      ${consent}${errP}
-     <button id="bLoginBtn" style="width:100%" onclick="bLogin()" ${dis}>✈️ Telegram ile giriş yap</button>
+     <button id="bLoginBtn" style="width:100%" onclick="bLogin()" ${dis}>Telegram ile giriş yap</button>
      <p class="muted" style="margin:8px 0 0;font-size:12px">Telegram açılır, botta onaylarsın, bot sana bir kod verir. Telegram'da kullandığın Buddy kartların ve hakların burada da görünür.</p>
      ${o.google || o.email ? `<div class="or">ya da</div><div class="stack2">
        ${o.google ? `<button id="bGoogleBtn" class="gbtn" onclick="bGoogle()" ${dis}>${GLOGO}<span>Google ile giriş yap</span></button>` : ""}
@@ -2419,7 +2530,7 @@ function bLoginHome(errP){
 }
 function bEmailCodeView(errP){
   const canResend = Date.now() - BL.em.sent > 60000;
-  return `<h2>📧 E-postanı kontrol et</h2>
+  return `<h2>E-postanı kontrol et</h2>
      <p style="margin:0 0 6px"><b>${esc(BL.em.email)}</b> adresine 6 haneli bir kod gönderdik.</p>
      <p class="muted" style="margin:0 0 12px">Gelmediyse birkaç dakika bekle ve <b>Spam / Gereksiz</b> klasörüne de bak.</p>
      ${errP}
@@ -2538,6 +2649,7 @@ function bLoginDone(j){
   keep(); bSetToken(j.token); bResetState(); BL.err = ""; BL.mode = ""; hapticOk();
   BL.busy = false; hideGate();
   if (buddyOpen) renderBuddyView(true);
+  if (j.hasData === false && obPending()) obApply(obPending());   // yeni hesap: seçimler hemen uygulanır
   runSync(); buddyPing();
 }
 function bLoginCancel(){ BL.nonce = ""; bLoginSave(); BL.err = ""; bLoginView(); }
@@ -2550,7 +2662,7 @@ function showGate(){
   if (!gateLogo.getAttribute("src")) gateLogo.src = "icon-192.png";   // sadece giriş ekranı açılınca indirilir
   gate.style.display = "block"; document.body.classList.add("gated"); bLoginOpts(); bLoginView();
 }
-function hideGate(){ gate.style.display = "none"; document.body.classList.remove("gated"); }
+function hideGate(){ gate.style.display = "none"; if (!obOpen()) document.body.classList.remove("gated"); }
 // uygulama açılışı: bekleyen giriş varsa (Telegram'a geçince Android uygulamayı kapattıysa) kod ekranıyla devam
 function bLoginResume(){
   if (!inTG && /(^#|&)(id_token|error)=/.test(location.hash || "") && /(^#|&)state=/.test(location.hash || "")) { bLoginOpts(); bGoogleReturn(); return; }
@@ -2575,7 +2687,7 @@ function bLogout(){
     const go = async () => {
       store.off = true; for (const k in store.timers) clearTimeout(store.timers[k]);
       try { await bapi("logout", {}); } catch(e){}
-      bSetToken(""); wipeLocal(); appReload();
+      bSetToken(""); wipeLocal(); try { localStorage.setItem("ob_skip", "1"); } catch(e){} appReload();   // çıkış yapan kişi doğrudan giriş ekranını görsün
     };
     if (r.ok) return go();
     ask("Son değişikliklerin internet olmadığı için hesabına gönderilemedi. Yine de çıkış yapılırsa bu telefondaki son değişiklikler kaybolur. Çıkış yapılsın mı?", go);
@@ -2583,17 +2695,28 @@ function bLogout(){
 }
 // bu telefondaki uygulama verilerini temizle (cihaz kimliği dahil)
 function appReload(){ location.reload(); }   // (testlerde değiştirilir)
-function wipeLocal(){ const th = themePref(); try { localStorage.clear(); if (th !== "auto") localStorage.setItem("theme_pref", th); } catch(e){} try { LSMEM.clear(); } catch(e){} }   // görünüm seçimi cihaz ayarıdır, kalır
+function wipeLocal(){ const th = themePref(); try { localStorage.clear(); if (th !== "dark") localStorage.setItem("theme_pref", th); } catch(e){} try { LSMEM.clear(); } catch(e){} }   // görünüm seçimi cihaz ayarıdır, kalır
 
 /* ---------- Kartlar (kaydırmalı) ---------- */
+const bPic = (c) => `<div class="bpic">${c.photo ? `<img src="${esc(c.photo)}" alt="">` : c.blur ? `<img class="blur" src="${esc(c.blur)}" alt="">` : `<span class="av">${esc(c.avatar || "🎯")}</span>`}</div>`;
+const bHours = (h) => h >= 10 ? "10+ saat" : h + " saat";
+// uyum: kendi kartınla karşılaştırılır (çalışma zamanı, süre, hedef); konum ve cinsiyet burada söylenmez
+const SLOT_WE = { sabah: "sabahçısınız", ogle: "öğlencisiniz", aksam: "akşamcısınız", gece: "gececisiniz" };
+function bWhy(c){
+  const m = bMine(), out = []; if (!m) return out;
+  if (c.slot && c.slot === m.slot) out.push(SLOT_WE[m.slotKey] ? `İkiniz de ${SLOT_WE[m.slotKey]}` : "Aynı saatlerde çalışıyorsunuz");
+  if (+c.hours === +m.hours) out.push("Günlük çalışma süreniz aynı"); else if (Math.abs(c.hours - m.hours) <= 2) out.push("Günlük süreniz birbirine yakın");
+  if (c.goal && c.goal === m.goal) out.push("Hedefiniz aynı");
+  out.push("Aynı sınava hazırlanıyorsunuz");
+  return out;
+}
 function bCardHTML(c, opts = {}){
-  const pic = c.photo ? `<img src="${esc(c.photo)}" alt="">`
-    : c.blur ? `<img class="blur" src="${esc(c.blur)}" alt=""><span class="lock">🔒 Fotoğraf kart açılınca netleşir</span>`
-    : `<span class="av">${esc(c.avatar || "🎯")}</span>`;
-  return `<div class="bpic">${pic}</div>
-    <div class="binfo"><p class="bgoal">🎯 ${esc(c.goal)}</p>
-      <div class="bmeta"><span>${esc(c.slot)}</span><span>⏰ günde ${c.hours >= 10 ? "10+" : c.hours} saat</span>
-      <span>💬 ${c.ctype === "whatsapp" ? "WhatsApp" : "Telegram"}</span>${c.gender ? `<span>${bGenderText(c.gender)}</span>` : ""}</div>${opts.extra || ""}</div>`;
+  const why = opts.why ? bWhy(c) : [];
+  return `<div class="binfo"><div class="bwho">${bPic(c)}<div style="min-width:0"><small>${esc((c.exam || mode).toUpperCase())}</small><p class="bgoal">${esc(c.goal)}</p></div></div>
+      <div class="btwo"><div><small>Çalışma zamanı</small><b>${esc(c.slot)}</b></div><div><small>Günlük süre</small><b>${bHours(c.hours)}</b></div></div>
+      <div class="bmeta"><span>${c.ctype === "whatsapp" ? "WhatsApp" : "Telegram"}</span>${c.gender ? `<span>${bGenderText(c.gender)}</span>` : ""}</div>
+      ${why.length ? `<div class="bwhy"><b>Neden uyumlusunuz?</b>${why.map(w => `<p><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>${w}</p>`).join("")}</div>` : ""}
+      ${!c.photo && c.blur ? `<p class="block">Fotoğraf kart açılınca netleşir.</p>` : ""}${opts.extra || ""}</div>`;
 }
 const bLaunchDate = () => new Date(B.me.launchAt).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "Europe/Istanbul" });
 // lansman dönemi: kartlar birikiyor, bakma/açma açılışta başlar
@@ -2655,12 +2778,12 @@ async function bBrowse(){
     return;
   }
   bBody.innerHTML = `<div class="bcard" id="bTop"><span class="bstamp skip">GEÇ</span><span class="bstamp open">AÇ</span>
-      <button class="breport" onclick="bReport('${c.cid}')">⚑ Bildir</button>${bCardHTML(c)}
-      <div class="binfo" style="padding-top:0"><div class="bact"><button class="ghost" onclick="bSkip()">✕ Geç</button>
-      <button onclick="bReveal()">💚 Kartı aç</button></div></div></div>
+      <button class="breport" aria-label="Kartı bildir" title="Kartı bildir" onclick="bReport('${c.cid}')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h12l-2 4 2 4H5"/></svg></button>${bCardHTML(c, { why: true })}
+      <div class="binfo" style="padding-top:0"><div class="bact"><button class="ghost" onclick="bSkip()">Geç</button>
+      <button onclick="bReveal()">Kartı aç</button></div></div></div>
     <p class="muted" style="text-align:center;margin:4px 0">Sola kaydır: geç · sağa kaydır: kartı aç</p>
-    <button id="bRandomBtn" style="width:100%;margin-top:8px;background:var(--bg);color:var(--accent);border:2px dashed var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.08)" onclick="bReveal(true)">🎲 Rastgele eşleş</button>
-    <p class="muted" style="text-align:center;margin:4px 0;font-size:12px">Kartlara bakmadan rastgele biriyle eşleşir, 1 hak kullanılır.</p>`;
+    <button id="bRandomBtn" class="brandom" onclick="bReveal(true)"><span><b>Rastgele eşleş</b><small>Kartlara bakmadan biriyle eşleşir, 1 hak kullanılır.</small></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    <p class="muted" id="bLeft" style="text-align:center;margin:12px 0 0">Kart açma hakkın: <b>${B.me.free ? (B.me.freeLeft || 0) + (B.me.credits || 0) : B.me.credits || 0}</b></p>`;
   bSwipe(document.getElementById("bTop"));
 }
 function bSwipe(el){
@@ -2723,23 +2846,35 @@ function bReveal(random){
     } finally { B.busy = false; }
   }, () => { B.busy = false; });
 }
+/* İlk mesaj: kişi ne yazacağını düşünmesin diye hazır üç başlangıç. Telegram'da sohbet mesaj yazılı açılır, göndermek kişiye kalır. */
+function bFirstMsgs(c){
+  const same = c.slot && c.slot === bMine()?.slot, ex = (c.exam || mode).toUpperCase();
+  return [`Merhaba! ${ex} için çalışma arkadaşı arıyordum, kartını gördüm.${same ? " Aynı saatlerde çalışıyormuşuz." : ""} Bugün birlikte bir Pomodoro yapalım mı?`,
+    `Merhaba! Ben de ${ex}${ex === "ALES" ? "'e" : "'ye"} hazırlanıyorum. Her akşam o gün kaç soru çözdüğümüzü birbirimize yazalım mı?`,
+    "Merhaba! Haftada bir deneme çözüp netlerimizi karşılaştırmak ister misin?"];
+}
+let bMsgText = "";
+function bMsgPick(b){ bMsgText = b.textContent; b.parentNode.querySelectorAll(".bmsg").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }); haptic(); }
+const bUser = (c) => String(c.contact || "").replace(/[^A-Za-z0-9._]/g, "");   // sunucuda da sınırlı; burada da sadece izinli karakterler kalır (onclick içine güvenle girsin)
 function bContactHTML(c){
-  // kullanıcı adı sunucuda da sınırlı; burada da sadece izinli karakterler kalır (onclick içine güvenle girsin)
-  const u = esc(String(c.contact || "").replace(/[^A-Za-z0-9._]/g, ""));
-  return c.ctype === "telegram"
-    ? `<div class="bcontact">💬 Telegram: <b>@${u}</b><div class="grid2" style="margin-top:10px">
-        <button onclick="openTg('https://t.me/${encodeURIComponent(c.contact)}')">Telegram'da yaz</button>
-        <button class="ghost" onclick="bCopy('@${u}')">Kopyala</button></div></div>`
-    : `<div class="bcontact">💬 WhatsApp kullanıcı adı: <b>@${u}</b>
-        <p class="muted" style="margin:6px 0 0">WhatsApp'ta arama kısmına bu kullanıcı adını yazarak ulaşabilirsin.</p>
-        <button class="ghost" style="width:100%;margin-top:10px" onclick="bCopy('${u}')">Kullanıcı adını kopyala</button></div>`;
+  const u = esc(bUser(c)), msgs = bFirstMsgs(c); bMsgText = msgs[0];
+  const box = `<div class="bcontact"><small class="muted">${c.ctype === "telegram" ? "Telegram" : "WhatsApp"} kullanıcı adı</small>
+      <div class="row" style="justify-content:space-between"><b>@${u}</b><button class="linkbtn" onclick="bCopy('${c.ctype === "telegram" ? "@" : ""}${u}')">Kopyala</button></div></div>
+    <div class="bmsgs"><b>İlk mesajını seç</b>${msgs.map((m, i) => `<button class="bmsg ${i ? "" : "on"}" aria-pressed="${!i}" onclick="bMsgPick(this)">${esc(m)}</button>`).join("")}</div>`;
+  return box + (c.ctype === "telegram"
+    ? `<button class="cta" style="margin-top:16px" onclick="openTg('https://t.me/${u}?text=' + encodeURIComponent(bMsgText))">Telegram'da yaz</button>
+       <button class="linkbtn" style="margin-top:4px" onclick="bCopy(bMsgText, 'Mesaj')">Mesajı kopyala</button>`
+    : `<button class="cta" style="margin-top:16px" onclick="bCopy(bMsgText, 'Mesaj')">Mesajı kopyala</button>
+       <p class="muted" style="margin:10px 0 0">WhatsApp'ta arama kısmına bu kullanıcı adını yaz, sohbeti açıp mesajı yapıştır.</p>`);
 }
 function bShowContact(c){
-  const ov = document.createElement("div"); ov.className = "bov";
-  ov.innerHTML = `<div class="box"><div class="bcard" style="margin:0;box-shadow:none">${bCardHTML(c, { extra: bContactHTML(c) +
-    `<p class="muted" style="margin:10px 0 0">🔐 Tanımadığın kişilerle adres, telefon ve kişisel bilgilerini paylaşırken dikkatli ol.</p>
-     <div class="grid2" style="margin-top:12px"><button class="ghost" onclick="bReport('${c.cid}', true)">⚑ Bildir</button>
-     <button onclick="this.closest('.bov').remove()">Tamam</button></div>` })}</div></div>`;
+  const ov = document.createElement("div"); ov.className = "bov"; const mine = bMine();
+  ov.innerHTML = `<div class="box"><div class="bopen"><div class="bpair">${mine ? bPic(mine) : ""}${bPic(c)}</div>
+    <h2>Çalışma arkadaşın hazır</h2><p class="muted" style="margin:8px 0 0">${esc(c.goal)}<br>${esc(c.slot)}, günde ${bHours(c.hours)}${c.gender ? ", " + bGenderText(c.gender) : ""}</p>
+    ${bContactHTML(c)}
+    <p class="muted" style="margin:16px 0 0">Tanımadığın kişilerle adres, telefon ve kişisel bilgilerini paylaşırken dikkatli ol.</p>
+    <div class="grid2" style="margin-top:14px"><button class="ghost" onclick="bReport('${c.cid}', true)">Bildir</button>
+     <button class="ghost" onclick="this.closest('.bov').remove()">Kapat</button></div></div></div>`;
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
   document.body.appendChild(ov);
 }
@@ -2751,7 +2886,7 @@ function bReport(cid, fromModal){
   if (document.querySelector('.bov[data-kind="report"]')) return;   // çift dokunuşta ikinci bildirim penceresi açılmasın
   const reasons = ["Uygunsuz fotoğraf", "18 yaşından küçük", "Rahatsız edici davranış", "Sahte / yanıltıcı kart", "Telefon veya kişisel bilgi paylaşımı", "Diğer"];
   const ov = document.createElement("div"); ov.className = "bov"; ov.dataset.kind = "report";
-  ov.innerHTML = `<div class="box" style="padding:16px"><h2 style="margin:0 0 6px">⚑ Kartı bildir</h2>
+  ov.innerHTML = `<div class="box" style="padding:16px"><h2 style="margin:0 0 6px">Kartı bildir</h2>
     <p class="muted" style="margin:0 0 10px">Bildirimin yöneticiye iletilir. Bu kişiyle bir daha eşleşmezsin. ${B.me?.free ? "Kart açarken kullandığın hak geri verilmez." : "Hak iadesi yapılmaz."}</p>
     <div class="stack">${reasons.map(r => `<button class="ghost" style="width:100%;text-align:left" data-r="${esc(r)}">${esc(r)}</button>`).join("")}</div>
     <button class="ghost" style="width:100%;margin-top:12px" data-cancel>Vazgeç</button></div>`;
@@ -2775,7 +2910,7 @@ function bMineView(){
   if (mine && !B.form) {
     const status = mine.hidden ? `<b style="color:var(--danger)">Yönetici tarafından kaldırıldı</b>`
       : `<b style="color:${mine.published ? "var(--ok)" : "var(--danger)"}">${mine.published ? "Yayında" : "Yayında değil"}</b>`;
-    bBody.innerHTML = `<div class="card"><h2>👤 ${bExamName()} kartın</h2><p class="muted" style="margin:0 0 4px">Başkaları kartını böyle görüyor:</p>
+    bBody.innerHTML = `<div class="card"><h2>${bExamName()} kartın</h2><p class="muted" style="margin:0 0 4px">Başkaları kartını böyle görüyor:</p>
       <div class="bcard">${bCardHTML({ ...mine, photo: null })}</div>
       <p class="muted" style="margin:0">Kartın: ${status}</p>
       <p class="muted" style="margin:6px 0 0">İletişim: ${mine.ctype === "whatsapp" ? "WhatsApp" : "Telegram"} @${esc(mine.contact)} · ${esc(mine.il)} (konumun kimseye gösterilmez)</p>
@@ -2783,7 +2918,7 @@ function bMineView(){
         : `<p style="margin:8px 0 0;color:var(--danger)">⚠️ Kartına cinsiyetini ekle: "Kartı düzenle"ye bas. Eklemezsen belli bir cinsiyet seçen kişiler seni göremez.</p>`}
       ${mine.hidden
         ? `<p class="muted" style="margin:12px 0 0">Kartın kurallara uymadığı için kaldırıldı ve artık düzenlenemez. Bir yanlışlık olduğunu düşünüyorsan bota /support yazabilirsin.</p>`
-        : `<div class="stack" style="margin-top:12px"><button style="width:100%" onclick="bEdit()">✏️ Kartı düzenle</button>
+        : `<div class="stack" style="margin-top:12px"><button style="width:100%" onclick="bEdit()">Kartı düzenle</button>
       <button class="ghost" style="width:100%" onclick="bPublish(${!mine.published})">${mine.published ? "Yayından kaldır" : "Tekrar yayınla"}</button>
       <button class="ghost" style="width:100%;color:var(--danger)" onclick="bDelete()">Kartı sil</button></div>`}</div>`;
     return;
@@ -2818,32 +2953,32 @@ function bContactErr(type, raw){
 function bRenderForm(){
   const f = B.form, mine = bMine(), cities = BD.cities.map(c => [c.n, c.n]), ilceler = (BD.cityMap.get(f.il) || []).map(d => [d, d]);
   const goalHTML = mode === "kpss"
-    ? `<label class="lbl">🎯 Hedefin</label><select data-f="k">${bOpt(BD.kpss, f.goal.k, "Hedefini seç")}</select>`
+    ? `<label class="lbl">Hedefin</label><select data-f="k">${bOpt(BD.kpss, f.goal.k, "Hedefini seç")}</select>`
     : mode === "ags"
-    ? `<label class="lbl">🎯 Öğretmenlik alanın</label><select data-f="k">${bOpt(BD.ags, f.goal.k, "Alanını seç")}</select>`
-    : `<label class="lbl">🎯 Hedef bölüm</label><select data-f="b">${bOpt(BD.bolumler.map(x => [x, x]), f.goal.b, "Bölüm seç")}</select>
+    ? `<label class="lbl">Öğretmenlik alanın</label><select data-f="k">${bOpt(BD.ags, f.goal.k, "Alanını seç")}</select>`
+    : `<label class="lbl">Hedef bölüm</label><select data-f="b">${bOpt(BD.bolumler.map(x => [x, x]), f.goal.b, "Bölüm seç")}</select>
     ${mode === "dgs" ? `<div class="hint">DGS'de tercih edebileceğin bölümler önlisans alanına göre sınırlıdır (ÖSYM DGS kılavuzu).</div>` : ""}
-       <label class="lbl">🏛️ Hedef üniversite (isteğe bağlı)</label><select data-f="u">${bOpt(BD.unis.map(x => [x, x]), f.goal.u, "Fark etmez")}</select>`;
+       <label class="lbl">Hedef üniversite (isteğe bağlı)</label><select data-f="u">${bOpt(BD.unis.map(x => [x, x]), f.goal.u, "Fark etmez")}</select>`;
   const cErr = bContactErr(f.ctype, f.contact);
-  bBody.innerHTML = `<div class="card bform"><h2>${mine ? "✏️ Kartını düzenle" : "👤 " + bExamName() + " kartını oluştur"}</h2>
-    <label class="lbl">🖼️ Görsel</label>
-    <div class="seg" id="bPicSeg"><button data-p="photo" class="${f.avatar ? "" : "on"}">📷 Fotoğraf</button><button data-p="avatar" class="${f.avatar ? "on" : ""}">😀 Avatar</button></div>
+  bBody.innerHTML = `<div class="card bform"><h2>${mine ? "Kartını düzenle" : "" + bExamName() + " kartını oluştur"}</h2>
+    <label class="lbl">Görsel</label>
+    <div class="seg" id="bPicSeg"><button data-p="photo" class="${f.avatar ? "" : "on"}">Fotoğraf</button><button data-p="avatar" class="${f.avatar ? "on" : ""}">Avatar</button></div>
     <div id="bPicBox" style="margin-top:8px"></div>
-    <label class="lbl">👤 Cinsiyetin</label>
+    <label class="lbl">Cinsiyetin</label>
     <div class="seg" id="bGenSeg">${[["k", "👩 Kadın"], ["e", "👨 Erkek"]].map(([v, t]) => `<button data-g="${v}" class="${f.gender === v ? "on" : ""}" ${B.me?.gender && B.me.gender !== v ? "disabled" : ""}>${t}</button>`).join("")}</div>
     <div class="hint">${B.me?.gender ? "Cinsiyet sonradan değiştirilemez. Yanlışlık olduysa bota /support yaz." : "Bir kez seçilir, sonradan değiştirilemez."}</div>
-    <label class="lbl">👀 Kimlerin kartlarını görmek istersin?</label>
+    <label class="lbl">Kimlerin kartlarını görmek istersin?</label>
     <div class="seg" id="bGpSeg">${[["all", "Fark etmez"], ["k", "👩 Kadın"], ["e", "👨 Erkek"]].map(([v, t]) => `<button data-gp="${v}" class="${f.gpref === v ? "on" : ""}">${t}</button>`).join("")}</div>
     <div class="hint">Kartın da sadece seçtiğin cinsiyettekilere görünür. İki kişi ancak ikisinin seçimi de uyuyorsa birbirini görür.</div>
     ${goalHTML}
-    <label class="lbl">⏰ Ne zaman çalışırsın?</label><div class="seg" id="bSlotSeg">${BD.slots.map(([k, t]) => `<button data-s="${k}" class="${f.slot === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
-    <label class="lbl">⌛ Günde kaç saat?</label><select data-f="hours">${bOpt(BD.hours.map(h => [String(h), h >= 10 ? "10+ saat" : h + " saat"]), String(f.hours || ""), "Seç")}</select>
-    <label class="lbl">💬 İletişim kullanıcı adın</label>
+    <label class="lbl">Ne zaman çalışırsın?</label><div class="seg" id="bSlotSeg">${BD.slots.map(([k, t]) => `<button data-s="${k}" class="${f.slot === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
+    <label class="lbl">Günde kaç saat?</label><select data-f="hours">${bOpt(BD.hours.map(h => [String(h), h >= 10 ? "10+ saat" : h + " saat"]), String(f.hours || ""), "Seç")}</select>
+    <label class="lbl">İletişim kullanıcı adın</label>
     <div class="seg" id="bCtSeg"><button data-c="whatsapp" class="${f.ctype === "whatsapp" ? "on" : ""}">WhatsApp</button><button data-c="telegram" class="${f.ctype === "telegram" ? "on" : ""}">Telegram</button></div>
     <input data-f="contact" style="margin-top:8px" maxlength="36" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${f.ctype === "whatsapp" ? "WhatsApp kullanıcı adın" : "Telegram kullanıcı adın"}" value="${esc(f.contact)}">
     <div class="err" id="bCErr">${esc(cErr)}</div>
     <div class="hint">⚠️ Güvenliğin için telefon numaranı yazma. ${f.ctype === "whatsapp" ? "WhatsApp'ta Ayarlar → Profil kısmından kullanıcı adı oluştur" : "Telegram'da Ayarlar → Kullanıcı adı kısmından kullanıcı adı oluştur"} ve sadece onu yaz. Kullanıcı adın sadece kartını açanlara görünür.</div>
-    <label class="lbl">📍 İl ve ilçe</label>
+    <label class="lbl">İl ve ilçe</label>
     <div class="grid2"><select data-f="il">${bOpt(cities, f.il, "İl")}</select><select data-f="ilce" ${f.il ? "" : "disabled"}>${bOpt(ilceler, f.ilce, "İlçe")}</select></div>
     <div class="hint">Sadece sana yakın kişileri önce göstermek için kullanılır, kimseye gösterilmez. Bütün kartlarında aynıdır; güvenlik için 7 günde bir değiştirilebilir.</div>
     <label class="check" style="margin-top:14px"><input type="checkbox" id="bCardOk" ${f.consent ? "checked" : ""}> <span>Kartımı yayınla. Kartımı açanlar fotoğrafımı ve kullanıcı adımı görebilir. Kart bilgilerimin <a href="#" onclick="event.preventDefault();event.stopPropagation();openDoc('aydinlatma')" style="color:var(--link)">Aydınlatma Metni</a>'nde anlatıldığı şekilde (yurt dışındaki sunucularda saklanması dahil) işlenmesine açık rıza veriyorum.</span></label>
@@ -2869,13 +3004,13 @@ function bRenderForm(){
     if (b.dataset.p === "photo") f.avatar = "";
     bRenderPic();
   });
-  bCardOk.onchange = () => { f.consent = bCardOk.checked; };
+  bCardOk.onchange = () => { f.consent = bCardOk.checked; };   // ad, bConsent() fonksiyonuyla çakışmasın
 }
 function bRenderPic(){
   const f = B.form, usePhoto = !f.avatar;
   bPicBox.innerHTML = usePhoto
     ? `<div class="row"><div class="bthumb" style="width:72px;height:72px">${f.preview ? `<img src="${esc(f.preview)}" alt="">` : "📷"}</div>
-        <div style="flex:1"><label class="ghost" style="display:inline-block;background:var(--bg2);color:var(--text);border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;margin:0;cursor:pointer">
+        <div style="flex:1"><label class="ghost" style="display:inline-block;background:var(--bg2);color:var(--text);border-radius:24px;padding:12px 16px;font-size:14px;font-weight:600;margin:0;cursor:pointer">
         ${f.preview ? "Fotoğrafı değiştir" : "Fotoğraf seç"}<input type="file" accept="image/*" id="bFile" style="display:none"></label>
         <div class="hint">Kartında bulanık görünür, sadece kartı açanlar net görür.</div></div></div>`
     : `<div class="avgrid">${BD.avatars.map(a => `<button data-a="${a}" class="${f.avatar === a ? "on" : ""}">${a}</button>`).join("")}</div>`;
@@ -2939,7 +3074,7 @@ function bDelete(){
 /* ---------- Açtıklarım ---------- */
 function bOpened(){
   const list = (B.me.revealed || []).filter(c => c.exam === mode);
-  bBody.innerHTML = `<div class="card"><h2>📇 Açtığın ${bExamName()} kartları</h2>${list.length ? list.map(c => `
+  bBody.innerHTML = `<div class="card"><h2>Açtığın ${bExamName()} kartları</h2>${list.length ? list.map(c => `
       <div class="bopened"><div class="bthumb">${c.blur || c.hasPhoto ? "📷" : esc(c.avatar || "🎯")}</div>
       <div style="flex:1;min-width:0"><b style="overflow-wrap:anywhere">${esc(c.goal)}</b>
       <div class="muted">${c.ctype === "whatsapp" ? "WhatsApp" : "Telegram"}: @${esc(c.contact)}</div></div>
@@ -2967,7 +3102,7 @@ const BUDDY_TERMS = [
 ];
 function bShop(){
   const me = B.me, inv = me.invite, toNext = inv.perCredit - (inv.valid % inv.perCredit);
-  const inviteCard = `<div class="card"><h2>🎁 Arkadaşını davet et${me.free ? "" : ", hak kazan"}</h2>
+  const inviteCard = `<div class="card"><h2>Arkadaşını davet et${me.free ? "" : ", hak kazan"}</h2>
       <p class="muted" style="margin:0 0 10px">${me.free
         ? `Linkinle gelen ${inv.perCredit} arkadaşın uygulamayı kullanmaya başlarsa <b>1 ${me.freeDaily > 0 ? "fazladan " : ""}kart açma hakkı</b> kazanırsın. Arkadaşın 7 gün içinde 2 gün girip Pomodoro ile toplam 30 dk çalışırsa geçerli sayılır.`
         : `${inv.perCredit} arkadaşın linkinle gelip uygulamayı kullanmaya başlarsa (7 gün içinde en az 2 gün ve Pomodoro ile toplam 30 dk çalışma) <b>1 hak</b> kazanırsın.`}</p>
@@ -2975,7 +3110,7 @@ function bShop(){
       <div class="bar" style="margin:8px 0"><i style="width:${((inv.valid % inv.perCredit) / inv.perCredit) * 100}%"></i></div>
       ${`<p class="muted" style="margin:0 0 10px">Sonraki hakka ${toNext} geçerli davet kaldı${inv.rewarded ? ` · Davetten kazandığın: ${inv.rewarded} hak` : ""}</p>`}
       <div class="bcontact" style="font-size:13px">${esc(inv.link)}</div>
-      <div class="grid2" style="margin-top:10px"><button onclick="bShareInvite()">📤 Paylaş</button><button class="ghost" onclick="bCopy('${esc(inv.link)}', 'Davet linkin')">Kopyala</button></div></div>`;
+      <div class="grid2" style="margin-top:10px"><button onclick="bShareInvite()">Paylaş</button><button class="ghost" onclick="bCopy('${esc(inv.link)}', 'Davet linkin')">Kopyala</button></div></div>`;
   if (me.free) {
     bBody.innerHTML = `<div class="card bprice" style="margin-top:12px"><div style="font-size:40px">🎉</div><h2 style="margin:4px 0">Buddy şu an ücretsiz!</h2>
       ${me.freeDaily > 0
@@ -2985,17 +3120,17 @@ function bShop(){
     return;
   }
   if (!inTG) {   // Telegram dışında satın alma yok (Play Store uygulamasında ödeme ayrıca açılacak)
-    bBody.innerHTML = `<div class="card"><h2>💎 Kart açma hakkı</h2>
+    bBody.innerHTML = `<div class="card"><h2>Kart açma hakkı</h2>
       <div class="bbig" id="bHak">${me.credits}</div><p class="muted" style="text-align:center;margin:0 0 8px">kullanılabilir hakkın var</p>
       <p class="muted" style="margin:0">Bu uygulamada satın alma henüz açık değil. Arkadaşlarını davet ederek hak kazanabilirsin.</p></div>${inviteCard}${bLogoutLink()}`;
     return;
   }
-  bBody.innerHTML = `<div class="card"><h2>💎 Kart açma hakkı</h2>
+  bBody.innerHTML = `<div class="card"><h2>Kart açma hakkı</h2>
       <div class="bbig">${me.credits}</div><p class="muted" style="text-align:center;margin:0 0 12px">kullanılabilir hakkın var</p>
       <div class="bprice"><b style="font-size:18px">${me.nextPack} hak · ${me.price} ⭐</b>${me.priceNote ? `<div class="muted" style="margin-top:2px">(${esc(me.priceNote)})</div>` : ""}
       <p class="muted" style="margin:6px 0 0">${me.purchases ? "Sonraki alımlarında her pakette 2 hak!" : "İlk alımda 1 hak · sonraki alımlarında aynı fiyata 2 hak"}</p></div>
       ${me.termsAccepted ? "" : `<label class="check" style="margin-top:12px"><input type="checkbox" id="bTerms"> <span><a href="#" onclick="bShowTerms();return false" style="color:var(--link)">Kullanım koşullarını</a> okudum ve kabul ediyorum.</span></label>`}
-      <button style="width:100%;margin-top:12px" id="bBuy" onclick="bBuy()">⭐ Telegram Yıldızı ile satın al</button>
+      <button style="width:100%;margin-top:12px" id="bBuy" onclick="bBuy()">Telegram Yıldızı ile satın al</button>
       <p class="muted" style="margin:8px 0 0;font-size:12px">Ödeme Telegram üzerinden yapılır. Hak, ödeme onaylanınca hesabına eklenir. <a href="#" onclick="bShowTerms();return false" style="color:var(--link)">Koşullar</a> · Destek: bota /paysupport yaz.</p></div>
     ${inviteCard}`;
 }
@@ -3054,19 +3189,19 @@ var setOpen = false;   // var: ayarlar tanımlanmadan önce açılan Buddy de ok
 function toggleSettings(){ if (setOpen) { closeSettings(); renderMode(); } else openSettings(); }
 function setBack(){ const ov = document.querySelector(".bov"); if (ov) return ov.remove(); if (setOpen) { haptic(); closeSettings(); renderMode(); } }
 function openSettings(){
-  const fromB = buddyOpen; if (buddyOpen) closeBuddy();
+  const fromB = buddyOpen; if (buddyOpen) { bScrollY = 0; closeBuddy(); }
   if (!setOpen && !fromB) navPush();
   setOpen = true; haptic();
   try { if (can("6.1")) { tg.BackButton.offClick(setBack); tg.BackButton.onClick(setBack); tg.BackButton.show(); } } catch(e){}
   document.querySelector("main").style.display = "none"; document.querySelector("nav").style.display = "none"; buddyView.style.display = "none";
-  setView.style.display = "block"; appTitle.textContent = "⚙️ Ayarlar"; setBtn.classList.add("on");
-  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.remove("on"));
+  setView.style.display = "block"; appTitle.textContent = "Ayarlar"; setBtn.classList.add("on");
+  markTabs();
   toggleExamMenu(null, false); window.scrollTo(0, 0); renderSettings();
 }
 function closeSettings(){
   if (!setOpen) return;
   setOpen = false; setView.style.display = "none"; setBtn.classList.remove("on");
-  document.querySelector("main").style.display = ""; document.querySelector("nav").style.display = "";
+  document.querySelector("main").style.display = ""; document.querySelector("nav").style.display = ""; markTabs();
   appTitle.textContent = M().title;
   try { if (can("6.1")) { tg.BackButton.offClick(setBack); tg.BackButton.hide(); } } catch(e){}
 }
@@ -3080,17 +3215,17 @@ function renderSettings(){
       : `<p class="muted" style="margin:0">Giriş yapılmadı.</p>`;
   const th = themePref(), tb = (v, l) => `<button data-th="${v}" class="${th === v ? "on" : ""}" onclick="setThemePref('${v}')">${l}</button>`;
   setView.innerHTML = `
-    <div class="card"><h2>👤 Hesap</h2>${acc}</div>
-    <div class="card"><h2>🌓 Görünüm</h2><div class="seg" id="themeSeg">${tb("auto", "Otomatik")}${tb("light", "☀️ Açık")}${tb("dark", "🌙 Koyu")}</div>
+    <div class="card"><h2>Hesap</h2>${acc}</div>
+    <div class="card"><h2>Görünüm</h2><div class="seg" id="themeSeg">${tb("auto", "Otomatik")}${tb("light", "Açık")}${tb("dark", "Koyu")}</div>
       <p class="muted" style="margin:8px 0 0;font-size:13px">Otomatik: telefonunun${inTG ? " / Telegram'ın" : ""} temasına uyar.</p></div>
-    <div class="card"><h2>📄 Yasal</h2>
+    <div class="card"><h2>Yasal</h2>
       ${row("Gizlilik Politikası", "openDoc('gizlilik')")}${row("KVKK Aydınlatma Metni", "openDoc('aydinlatma')")}
       ${row("Buddy Kullanım Koşulları", "bShowTerms()")}${row("Hesap silme bilgisi", "openDoc('hesap-silme')")}</div>
-    <div class="card"><h2>🛟 Destek</h2>
+    <div class="card"><h2>Destek</h2>
       ${row("Telegram'da destek yaz", "openTg('https://t.me/sayacpuanbot')", "@sayacpuanbot")}
       ${row("E-posta", "openMail()", "uqus.co@gmail.com")}
       <p class="muted" style="margin:8px 0 0;font-size:13px">Botta <code>/support mesajın</code> yazarak bize ulaşabilirsin.</p></div>
-    <div class="card"><h2>🗑 Hesabı sil</h2>
+    <div class="card"><h2>Hesabı sil</h2>
       <p class="muted" style="margin:0 0 12px">Hesabın ve verilerin (sayaç, denemeler, konular, plan, Buddy kartların ve hakların) kalıcı olarak silinir. Geri alınamaz. Güvenlik için kalan küçük kayıtlar: Hesap silme bilgisi.</p>
       <button class="danger" id="delBtn" onclick="deleteAccount()">Hesabımı ve verilerimi sil</button></div>
     <p class="muted" style="text-align:center;font-size:12px;margin:12px 0 0">KPSS &amp; YKS Asistanı</p>`;
@@ -3168,12 +3303,117 @@ if (!inTG) {
   window.addEventListener("popstate", () => {
     const ovs = document.querySelectorAll(".bov");
     if (ovs.length) return ovs[ovs.length - 1].remove();
+    if (obOpen() && OB.step > 1) return obBack();
     if (setOpen) { closeSettings(); return renderMode(); }
     if (buddyOpen) { closeBuddy(); return renderMode(); }
     try { history.back(); } catch(e){}   // kapatılacak bir şey yok (eski adım): uygulamadan çık
   });
   try { new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains("bov")) navPush(); })
     .observe(document.body, { childList: true }); } catch(e){}
+}
+
+/* ---------- Başlangıç: sınavını seç → günlük süre ve hedef → planın hazır ----------
+   Yalnız hiç verisi olmayan kişiye açılır. Telegram içinde önce buluta bakılır (başka cihazdaki verisi varsa açılmaz);
+   Telegram dışında seçimler cihazda bekler, giriş yapılınca hesaba yazılır (hesapta veri varsa ona dokunulmaz). */
+const OB_PEND = "ob_pending";
+const OB_KEYS = Object.keys(SYNC).filter(k => !/^(plans|best)/.test(k));
+const OB_SUB = { kpss: "Lisans, Önlisans, Ortaöğretim", yks: "TYT, AYT, YDT", ags: "MEB-AGS ve ÖABT", dgs: "Dikey geçiş", ales: "Yılda üç sınav", lgs: "8. sınıf" };
+const OB_LEVEL = { lisans: ["Lisans", "P3"], onlisans: ["Önlisans", "P93"], orta: ["Ortaöğretim", "P94"] };
+const OB = { step: 0, mode: "", exam: "", min: 120, tgt: 0 };   // step 0: açılış bekleniyor
+const obHasData = () => OB_KEYS.some(k => { const v = lsGet("kpss_" + k); return v != null && v !== "{}" && v !== "[]"; });
+function obPending(){
+  try { const o = JSON.parse(localStorage.getItem(OB_PEND) || "null"); return o && MODES[o.mode] && [30, 60, 120, 180].includes(o.min) ? o : null; } catch(e){ return null; }
+}
+const obFresh = () => lsGet("kpss_ob") !== "1" && !obPending() && !obHasData();
+const obOpen = () => ob.classList.contains("show");
+const obExam = (m) => { const l = MODES[m].exams; return (m === OB.mode && l.find(e => e.id === OB.exam)) || l.find(e => new Date(e.date) > new Date()) || l[0]; };
+const obDays = (e) => Math.max(0, Math.floor((new Date(e.date) - Date.now()) / 864e5));
+function obBack(){ if (OB.step > 1) obGo(OB.step - 1); }
+function obGo(n){
+  const fwd = n > OB.step && OB.step > 0; OB.step = n;
+  if (!obOpen()) { ob.classList.add("show"); document.body.classList.add("gated"); }
+  if (fwd) navPush();
+  try { if (can("6.1")) { tg.BackButton.offClick(obBack); if (n > 1) { tg.BackButton.onClick(obBack); tg.BackButton.show(); } else tg.BackButton.hide(); } } catch(e){}
+  obDraw(); ob.scrollTop = 0;
+  if (n > 1) try { ob.querySelector("h1").focus(); } catch(e){}
+}
+function obHide(){
+  ob.classList.remove("show"); ob.innerHTML = ""; OB.step = 0; if (!gateOpen()) document.body.classList.remove("gated");
+  try { if (can("6.1")) { tg.BackButton.offClick(obBack); tg.BackButton.hide(); } } catch(e){}
+}
+function obPlan(){   // seçilen sınavın ilk üç günü (hiçbir şey kaydedilmez)
+  const m0 = mode; mode = OB.mode;
+  try {
+    const meta = planMeta();
+    return [0, 1, 2].map(k => { const d = daysAgo(-k), t = autoTopics(k, meta)[0] || fixedTasks(d)[0]; return [["Bugün", "Yarın"][k] || DOW[d.getDay()], t.title, t.sub]; });
+  } finally { mode = m0; }
+}
+function obDraw(){
+  const top = `<div class="obtop">${OB.step > 1 ? `<button class="ghost" onclick="haptic();obBack()" aria-label="Geri"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>` : `<span style="width:46px"></span>`}
+    <div class="dots" aria-hidden="true">${[1, 2, 3].map(i => `<i class="${i <= OB.step ? "on" : ""}"></i>`).join("")}</div><span class="muted" style="width:46px;text-align:right">${OB.step} / 3</span></div>`;
+  const T = OB.mode && TARGET[OB.mode];
+  ob.innerHTML = `<div class="obox">` + (OB.step === 0 ? `<div class="splash" role="status"><img src="icon-192.png" alt=""><p class="muted">Açılıyor…</p></div>`
+  : OB.step === 1 ? `${top}<h1 tabindex="-1">Hangi sınava hazırlanıyorsun?</h1>
+    <div class="exg">${Object.keys(OB_SUB).map(m => { const e = obExam(m); return `<button data-m="${m}" class="${m === OB.mode ? "on" : ""}" aria-pressed="${m === OB.mode}" onclick="obPick('${m}')"><b>${m.toUpperCase()}</b><small>${OB_SUB[m]}</small><span class="dy"><b>${obDays(e)}</b> gün${e.tentative ? " (tahmini)" : ""}</span></button>`; }).join("")}</div>
+    ${OB.mode === "kpss" ? `<div class="lab" id="obLvl">Hangi düzey?</div><div class="mn three" role="group" aria-labelledby="obLvl">${Object.entries(OB_LEVEL).map(([id, [t]]) => `<button data-x="${id}" class="${id === OB.exam ? "on" : ""}" aria-pressed="${id === OB.exam}" onclick="OB.exam='${id}';haptic();obDraw()">${t}</button>`).join("")}</div>` : ""}
+    <div class="foot"><button class="cta" id="obNext" onclick="haptic();obGo(2)" ${OB.mode ? "" : "disabled"}>Devam</button>
+      ${needGate() ? `<button class="linkbtn" id="obLogin" onclick="obToLogin()">Hesabım var, giriş yap</button>` : ""}</div>`
+  : OB.step === 2 ? `${top}<h1 tabindex="-1">Günde ne kadar çalışabilirsin?</h1><p class="lead">Günlük çalışma hedefin bu olacak. Az da olur, önemli olan her gün gelmen.</p>
+    <div class="mn">${[30, 60, 120, 180].map(m => `<button data-min="${m}" class="${m === OB.min ? "on" : ""}" aria-pressed="${m === OB.min}" onclick="OB.min=${m};haptic();obDraw()"><b>${m}</b><small>dakika</small></button>`).join("")}</div>
+    <label class="lab" for="obTgt" style="display:block">Hedef ${T.unit === "net" ? "netin" : "puanın"}</label>
+    <div class="card" style="margin:0"><div class="row" style="justify-content:space-between"><span class="big" id="obTgtV">${OB.tgt}</span><span class="muted">Sonradan değiştirebilirsin</span></div>
+      ${tgtRange("obTgt", OB.mode, OB.tgt, `oninput="OB.tgt=+this.value;obTgtV.textContent=this.value;tgtFill(this)"`)}
+      <div class="row muted" style="justify-content:space-between"><span>${T.min}</span><span>${T.max}</span></div></div>
+    <div class="foot"><button class="cta" id="obNext" onclick="haptic();obGo(3)">Devam</button></div>`
+  : `${top}<h1 tabindex="-1" style="text-align:center">Planın hazır</h1>
+    <div class="dial"><svg viewBox="0 0 260 260" aria-hidden="true"><circle cx="130" cy="130" r="118" fill="none" stroke="var(--band)" stroke-width="16"/><circle cx="130" cy="130" r="118" fill="none" stroke="url(#gGrad)" stroke-width="16" stroke-linecap="round" stroke-dasharray="90 1000"/></svg>
+      <div class="in"><span class="n">${obDays(obExam(OB.mode))}</span><span class="unit">gün var</span></div></div>
+    <p class="muted" style="text-align:center;margin:0">${esc(obExam(OB.mode).name)}<br>Günde ${OB.min} dakika, hedef ${OB.tgt} ${T.unit}</p>
+    <div class="card">${obPlan().map(([d, t, s]) => `<div class="pl2"><span>${d}</span><div><b>${esc(t)}</b><small>${esc(s)}</small></div></div>`).join("")}</div>
+    <div class="foot"><button class="cta" id="obDone" onclick="obFinish()">${needGate() ? "Planımı kaydet" : "Çalışmaya başla"}</button>
+      ${needGate() ? `<p class="muted" style="margin:12px 0 0">Son adım: giriş yap, planın kaybolmasın.</p>` : ""}</div>`) + `</div>`;
+}
+function obPick(m){
+  haptic(); if (m !== OB.mode) { OB.mode = m; OB.tgt = TARGET[m].def; OB.exam = m === "kpss" ? "lisans" : ""; }
+  obDraw(); try { ob.querySelector(`[data-m="${m}"]`).focus({ preventScroll: true }); if (m === "kpss") obLvl.nextElementSibling.scrollIntoView({ block: "center", behavior: "smooth" }); } catch(e){}
+}
+// giriş ekranından geri dönüp seçimi düzeltmek için
+function obEditPlan(){ if (BL.busy) return; const p = obPending(); haptic(); if (p) { Object.assign(OB, { mode: p.mode, exam: p.exam || "", min: p.min, tgt: p.tgt }); } hideGate(); obGo(1); }
+function obToLogin(){ haptic(); obHide(); bLoginResume(); }
+function obFinish(){
+  const o = { mode: OB.mode, exam: OB.exam, min: OB.min, tgt: OB.tgt }; hapticOk();
+  if (needGate()) { try { localStorage.setItem(OB_PEND, JSON.stringify(o)); } catch(e){} obHide(); return showGate(); }
+  obHide(); obApply(o);
+}
+// en eski zamanla (0) yazılır: bulut geç gelirse kişinin oradaki eski seçimleri kazanır, ezilmez
+function obSet(k, v){ lsSet("kpss_" + k, JSON.stringify(v)); if (SYNC[k]) { store.saveSh(k, { _v: 2, r: { v, t: 0, d: DEV } }); if (cloudOn()) store.push(k); } }
+function obApply(o){
+  try { localStorage.removeItem(OB_PEND); } catch(e){}
+  lsSet("kpss_ob", "1");
+  mode = o.mode; obSet("mode", mode);
+  if (OB_LEVEL[o.exam] && mode === "kpss") { obSet(key("exam"), { id: o.exam }); obSet(key("ptype"), OB_LEVEL[o.exam][1]); }
+  obSet(key("goal"), o.min);
+  const T = TARGET[mode]; if (o.tgt >= T.min && o.tgt <= T.max) obSet(key("target"), o.tgt);
+  initAll(); showTab("bugun"); window.scrollTo(0, 0);
+}
+// eşitleme bitince: bekleyen seçimler hesaba yazılır; hesapta veri varsa onlar bırakılır
+function obCheck(){
+  if (needGate()) return;
+  const p = obPending();
+  if (p) { if (!obHasData()) return obApply(p); try { localStorage.removeItem(OB_PEND); } catch(e){} lsSet("kpss_ob", "1"); if (obOpen()) obHide(); return; }
+  if (!obFresh()) { if (obOpen()) obHide(); return; }
+  if (!obOpen() || OB.step === 0) obGo(1);
+}
+// açılış. true: başlangıç ekranı açıldı (giriş ekranı sonra gelecek)
+function obInit(){
+  if (!obFresh()) return false;
+  if (needGate()) {
+    let skip = false; try { skip = !!(localStorage.getItem(BL_KEY) || localStorage.getItem(EM_KEY) || localStorage.getItem("ob_skip")); } catch(e){}
+    if (skip || /(^#|&)(id_token|error)=/.test(location.hash || "")) return false;
+    obGo(1); return true;
+  }
+  obGo(0); setTimeout(() => { if (obOpen() && OB.step === 0) obFresh() ? obGo(1) : obHide(); }, 3500);   // bulut geç cevap verirse beklenmez
+  return true;
 }
 
 /* ---------- Reklamlar (ads.json dosyasından okunur) ---------- */
@@ -3192,7 +3432,7 @@ function activeAds(list, place){
 // gösterilme zamanı gelmiş ilk açılış reklamı (biri bekleme süresindeyse sıradakine geçilir)
 const adDue = (ad) => Date.now() - ((store.get("adSeen", {})[ad.id]) || 0) >= (ad.everyHours ?? 6) * 36e5;
 function showPopupAd(ad){
-  if (!ad || !adDue(ad) || document.querySelector(".adov")) return;
+  if (!ad || !adDue(ad) || document.querySelector(".adov") || obOpen() || gateOpen()) return;
   const seen = store.get("adSeen", {}); seen[ad.id] = Date.now(); store.set("adSeen", seen);
   const ov = document.createElement("div"); ov.className = "adov show";
   ov.innerHTML = `<div class="adbox${ad.image ? "" : " noimg"}">
@@ -3245,12 +3485,12 @@ store.onChange = redrawFromSync;
 async function runSync(){
   clearTimeout(syncRetry);
   const r = await store.syncAll();
-  if (!r.ok) syncRetry = setTimeout(runSync, 30000);
+  if (!r.ok) syncRetry = setTimeout(runSync, 30000); else obCheck();
 }
-runSync();
 buddyPing();   // davet sayımı için (Telegram içinde ve sunucu ayarlıysa)
 if (CONFIG.API) bLoginOpts();   // açık özellikler (Telegram içinde de: Video dersler)
-bLoginResume();   // Telegram dışında: giriş yapılmamışsa giriş ekranı (yarım kalan giriş varsa kod ekranıyla)
+const obFirst = obInit(); runSync();
+if (!obFirst || inTG) bLoginResume();   // ilk açılışta sınav seçimi; sonra (Telegram dışında) giriş ekranı
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { tick(); runSync(); } else store.flush(); });
 window.addEventListener("pagehide", () => store.flush());
 try { if (inTG) { tg.onEvent("activated", runSync); tg.onEvent("deactivated", () => store.flush()); } } catch(e){}
