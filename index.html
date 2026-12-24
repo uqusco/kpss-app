@@ -289,8 +289,9 @@ body.gated{overflow:hidden}
 #ob .splash{margin:auto;text-align:center}
 #ob .splash img{width:88px;height:88px;border-radius:26px;box-shadow:var(--glow)}
 .exg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:20px}
-.exg button,.mn button{background:var(--glass);border:1px solid var(--line);color:var(--text);text-align:left}
-.exg button{border-radius:24px;padding:15px 16px;min-height:128px;display:flex;flex-direction:column;align-items:flex-start}
+.exg>button,.mn button{background:var(--glass);border:1px solid var(--line);color:var(--text);text-align:left}
+.exg .lvl{grid-column:1/-1;margin:-8px 0 8px}
+.exg>button{border-radius:24px;padding:15px 16px;min-height:128px;display:flex;flex-direction:column;align-items:flex-start}
 .exg b{font-size:21px;font-weight:800;letter-spacing:-.02em}.exg small{font-size:13px;font-weight:500;color:var(--hint);line-height:1.35}
 .exg .dy{margin-top:auto;padding-top:6px;font-size:14px;font-weight:600}.exg .dy b{font-size:26px;letter-spacing:-.04em}
 .exg .on,.mn .on{background:var(--sel);border-color:var(--accent);color:var(--onsel)}.exg .on small,.mn .on small{color:inherit}
@@ -375,7 +376,7 @@ body.gated{overflow:hidden}
 .bempty{text-align:center;padding:30px 18px}
 .bempty .e{font-size:42px;line-height:1;width:92px;height:92px;border-radius:50%;margin:0 auto 16px;background:var(--sel);display:flex;align-items:center;justify-content:center}
 .bempty h2{font-size:22px}
-@media (max-width:350px){.ring .pm{width:44px;height:44px;min-height:44px;margin-top:-22px}.exg button{padding:13px 12px}.seg button{font-size:13px}.card{padding:16px 14px}#hStreak{padding:0 10px}}
+@media (max-width:350px){.mn.three{gap:6px}.mn.three button{font-size:13px;letter-spacing:-.02em}.ring .pm{width:44px;height:44px;min-height:44px;margin-top:-22px}.exg>button{padding:13px 12px}.seg button{font-size:13px}.card{padding:16px 14px}#hStreak{padding:0 10px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -3214,6 +3215,7 @@ function renderSettings(){
   const th = themePref(), tb = (v, l) => `<button data-th="${v}" class="${th === v ? "on" : ""}" onclick="setThemePref('${v}')">${l}</button>`;
   setView.innerHTML = `
     <div class="card"><h2>Hesap</h2>${acc}</div>
+    ${needGate() ? "" : `<div class="card"><h2>Sınavım</h2>${row("Sınav, günlük süre ve hedef", "haptic();obReopen()", mode.toUpperCase() + " ›")}</div>`}
     <div class="card"><h2>Görünüm</h2><div class="seg" id="themeSeg">${tb("auto", "Otomatik")}${tb("light", "Açık")}${tb("dark", "Koyu")}</div>
       <p class="muted" style="margin:8px 0 0;font-size:13px">Otomatik: telefonunun${inTG ? " / Telegram'ın" : ""} temasına uyar.</p></div>
     <div class="card"><h2>Yasal</h2>
@@ -3311,13 +3313,14 @@ if (!inTG) {
 }
 
 /* ---------- Başlangıç: sınavını seç → günlük süre ve hedef → planın hazır ----------
-   Yalnız hiç verisi olmayan kişiye açılır. Telegram içinde önce buluta bakılır (başka cihazdaki verisi varsa açılmaz);
+   Yeni kişiye açılır; verisi olan kişiye de BİR KEZ, kendi seçimleri işaretli gelir (OB.old, "Şimdi değil" ile geçilir) ve
+   Ayarlar'dan yeniden açılabilir. Yeni kişide Telegram içinde önce buluta bakılır (başka cihazdaki verisi varsa açılmaz);
    Telegram dışında seçimler cihazda bekler, giriş yapılınca hesaba yazılır (hesapta veri varsa ona dokunulmaz). */
 const OB_PEND = "ob_pending";
 const OB_KEYS = Object.keys(SYNC).filter(k => !/^(plans|best)/.test(k));
 const OB_SUB = { kpss: "Lisans, Önlisans, Ortaöğretim", yks: "TYT, AYT, YDT", ags: "MEB-AGS ve ÖABT", dgs: "Dikey geçiş", ales: "Yılda üç sınav", lgs: "8. sınıf" };
 const OB_LEVEL = { lisans: ["Lisans", "P3"], onlisans: ["Önlisans", "P93"], orta: ["Ortaöğretim", "P94"] };
-const OB = { step: 0, mode: "", exam: "", min: 120, tgt: 0 };   // step 0: açılış bekleniyor
+const OB = { step: 0, mode: "", exam: "", min: 120, tgt: 0, old: false, had: false };   // old: verisi olan kişi; had: açılışta bu cihazda veri vardı; step 0: açılış bekleniyor
 const obHasData = () => OB_KEYS.some(k => { const v = lsGet("kpss_" + k); return v != null && v !== "{}" && v !== "[]"; });
 function obPending(){
   try { const o = JSON.parse(localStorage.getItem(OB_PEND) || "null"); return o && MODES[o.mode] && [30, 60, 120, 180].includes(o.min) ? o : null; } catch(e){ return null; }
@@ -3336,7 +3339,7 @@ function obGo(n){
   if (n > 1) try { ob.querySelector("h1").focus(); } catch(e){}
 }
 function obHide(){
-  ob.classList.remove("show"); ob.innerHTML = ""; OB.step = 0; if (!gateOpen()) document.body.classList.remove("gated");
+  ob.classList.remove("show"); ob.innerHTML = ""; OB.step = 0; OB.old = false; if (!gateOpen()) document.body.classList.remove("gated");
   try { if (can("6.1")) { tg.BackButton.offClick(obBack); tg.BackButton.hide(); } } catch(e){}
 }
 function obPlan(){   // seçilen sınavın ilk üç günü (hiçbir şey kaydedilmez)
@@ -3351,11 +3354,10 @@ function obDraw(){
     <div class="dots" aria-hidden="true">${[1, 2, 3].map(i => `<i class="${i <= OB.step ? "on" : ""}"></i>`).join("")}</div><span class="muted" style="width:46px;text-align:right">${OB.step} / 3</span></div>`;
   const T = OB.mode && TARGET[OB.mode];
   ob.innerHTML = `<div class="obox">` + (OB.step === 0 ? `<div class="splash" role="status"><img src="icon-192.png" alt=""><p class="muted">Açılıyor…</p></div>`
-  : OB.step === 1 ? `${top}<h1 tabindex="-1">Hangi sınava hazırlanıyorsun?</h1>
-    <div class="exg">${Object.keys(OB_SUB).map(m => { const e = obExam(m); return `<button data-m="${m}" class="${m === OB.mode ? "on" : ""}" aria-pressed="${m === OB.mode}" onclick="obPick('${m}')"><b>${m.toUpperCase()}</b><small>${OB_SUB[m]}</small><span class="dy"><b>${obDays(e)}</b> gün${e.tentative ? " (tahmini)" : ""}</span></button>`; }).join("")}</div>
-    ${OB.mode === "kpss" ? `<div class="lab" id="obLvl">Hangi düzey?</div><div class="mn three" role="group" aria-labelledby="obLvl">${Object.entries(OB_LEVEL).map(([id, [t]]) => `<button data-x="${id}" class="${id === OB.exam ? "on" : ""}" aria-pressed="${id === OB.exam}" onclick="OB.exam='${id}';haptic();obDraw()">${t}</button>`).join("")}</div>` : ""}
+  : OB.step === 1 ? `${top}<h1 tabindex="-1">Hangi sınava hazırlanıyorsun?</h1>${OB.old ? `<p class="lead">Şu anki seçimlerin işaretli. Değiştirmediğin hiçbir şey ve kayıtlı çalışmaların silinmez.</p>` : ""}
+    <div class="exg">${Object.keys(OB_SUB).map(m => { const e = obExam(m); return `<button data-m="${m}" class="${m === OB.mode ? "on" : ""}" aria-pressed="${m === OB.mode}" onclick="obPick('${m}')"><b>${m.toUpperCase()}</b><small>${OB_SUB[m]}</small><span class="dy"><b>${obDays(e)}</b> gün${e.tentative ? " (tahmini)" : ""}</span></button>` + (m === "yks" && OB.mode === "kpss" ? `<div class="lvl"><div class="lab" id="obLvl">Hangi düzey?</div><div class="mn three" role="group" aria-labelledby="obLvl">${Object.entries(OB_LEVEL).map(([id, [t]]) => `<button data-x="${id}" class="${id === OB.exam ? "on" : ""}" aria-pressed="${id === OB.exam}" onclick="OB.exam='${id}';haptic();obDraw()">${t}</button>`).join("")}</div></div>` : ""); }).join("")}</div>
     <div class="foot"><button class="cta" id="obNext" onclick="haptic();obGo(2)" ${OB.mode ? "" : "disabled"}>Devam</button>
-      ${needGate() ? `<button class="linkbtn" id="obLogin" onclick="obToLogin()">Hesabım var, giriş yap</button>` : ""}</div>`
+      ${needGate() ? `<button class="linkbtn" id="obLogin" onclick="obToLogin()">Hesabım var, giriş yap</button>` : OB.old ? `<button class="linkbtn" id="obSkip" onclick="obSkip()">Şimdi değil</button>` : ""}</div>`
   : OB.step === 2 ? `${top}<h1 tabindex="-1">Günde ne kadar çalışabilirsin?</h1><p class="lead">Günlük çalışma hedefin bu olacak. Az da olur, önemli olan her gün gelmen.</p>
     <div class="mn">${[30, 60, 120, 180].map(m => `<button data-min="${m}" class="${m === OB.min ? "on" : ""}" aria-pressed="${m === OB.min}" onclick="OB.min=${m};haptic();obDraw()"><b>${m}</b><small>dakika</small></button>`).join("")}</div>
     <label class="lab" for="obTgt" style="display:block">Hedef ${T.unit === "net" ? "netin" : "puanın"}</label>
@@ -3368,18 +3370,38 @@ function obDraw(){
       <div class="in"><span class="n">${obDays(obExam(OB.mode))}</span><span class="unit">gün var</span></div></div>
     <p class="muted" style="text-align:center;margin:0">${esc(obExam(OB.mode).name)}<br>Günde ${OB.min} dakika, hedef ${OB.tgt} ${T.unit}</p>
     <div class="card">${obPlan().map(([d, t, s]) => `<div class="pl2"><span>${d}</span><div><b>${esc(t)}</b><small>${esc(s)}</small></div></div>`).join("")}</div>
-    <div class="foot"><button class="cta" id="obDone" onclick="obFinish()">${needGate() ? "Planımı kaydet" : "Çalışmaya başla"}</button>
+    <div class="foot"><button class="cta" id="obDone" onclick="obFinish()">${needGate() ? "Planımı kaydet" : OB.old ? "Kaydet" : "Çalışmaya başla"}</button>
       ${needGate() ? `<p class="muted" style="margin:12px 0 0">Son adım: giriş yap, planın kaybolmasın.</p>` : ""}</div>`) + `</div>`;
 }
 function obPick(m){
-  haptic(); if (m !== OB.mode) { OB.mode = m; OB.tgt = TARGET[m].def; OB.exam = m === "kpss" ? "lisans" : ""; }
-  obDraw(); try { ob.querySelector(`[data-m="${m}"]`).focus({ preventScroll: true }); if (m === "kpss") obLvl.nextElementSibling.scrollIntoView({ block: "center", behavior: "smooth" }); } catch(e){}
+  haptic(); if (m !== OB.mode) { OB.mode = m; OB.tgt = TARGET[m].def; OB.exam = m === "kpss" ? "lisans" : ""; if (OB.old) obLoad(m); }
+  obDraw(); try { ob.querySelector(`[data-m="${m}"]`).focus({ preventScroll: true }); if (m === "kpss") obLvl.nextElementSibling.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch(e){}
+}
+// kişinin o sınavdaki kayıtlı seçimleri
+function obLoad(m){
+  const m0 = mode; mode = m;
+  try {
+    const T = TARGET[m], t = +store.get(key("target"), 0), x = M().exams, e = store.get(key("exam"), {})?.id || (x.find(q => new Date(q.date) > new Date()) || x[0]).id;
+    Object.assign(OB, { mode: m, exam: m === "kpss" ? e : "", was: e, min: getGoal(), tgt: t >= T.min && t <= T.max ? t : T.def });
+  } finally { mode = m0; }
+}
+function obReopen(){ if (needGate()) return; OB.old = true; OB.step = 0; obLoad(mode); obGo(1); }
+function obSkip(){ haptic(); lsSet("kpss_ob", "1"); obHide(); }
+// verisi olan kişi: yalnız değiştirdiği seçimler yazılır
+function obSaveOld(o){
+  lsSet("kpss_ob", "1"); closeSettings();
+  if (o.mode !== mode) { mode = o.mode; store.set("mode", mode); }
+  if (mode === "kpss" && OB_LEVEL[o.exam] && OB.was !== o.exam) { store.set("exam", { id: o.exam }); store.set("ptype", OB_LEVEL[o.exam][1]); }
+  if (o.min !== getGoal()) store.set(key("goal"), o.min);
+  const T = TARGET[mode]; if (o.tgt >= T.min && o.tgt <= T.max && o.tgt !== +store.get(key("target"), 0)) store.set(key("target"), o.tgt);
+  initAll(); showTab("bugun"); window.scrollTo(0, 0);
 }
 // giriş ekranından geri dönüp seçimi düzeltmek için
 function obEditPlan(){ if (BL.busy) return; const p = obPending(); haptic(); if (p) { Object.assign(OB, { mode: p.mode, exam: p.exam || "", min: p.min, tgt: p.tgt }); } hideGate(); obGo(1); }
 function obToLogin(){ haptic(); obHide(); bLoginResume(); }
 function obFinish(){
   const o = { mode: OB.mode, exam: OB.exam, min: OB.min, tgt: OB.tgt }; hapticOk();
+  if (OB.old) { obHide(); return obSaveOld(o); }
   if (needGate()) { try { localStorage.setItem(OB_PEND, JSON.stringify(o)); } catch(e){} obHide(); return showGate(); }
   obHide(); obApply(o);
 }
@@ -3396,15 +3418,16 @@ function obApply(o){
 }
 // eşitleme bitince: bekleyen seçimler hesaba yazılır; hesapta veri varsa onlar bırakılır
 function obCheck(){
-  if (needGate()) return;
+  if (needGate() || OB.old) return;
   const p = obPending();
   if (p) { if (!obHasData()) return obApply(p); try { localStorage.removeItem(OB_PEND); } catch(e){} lsSet("kpss_ob", "1"); if (obOpen()) obHide(); return; }
-  if (!obFresh()) { if (obOpen()) obHide(); return; }
+  if (!obFresh()) { if (obOpen()) obHide(); if (!OB.had && obHasData()) lsSet("kpss_ob", "1"); return; }   // veri başka cihazdan geldi: yeniden sorulmaz
   if (!obOpen() || OB.step === 0) obGo(1);
 }
 // açılış. true: başlangıç ekranı açıldı (giriş ekranı sonra gelecek)
 function obInit(){
-  if (!obFresh()) return false;
+  OB.had = obHasData();
+  if (!obFresh()) { if (!needGate() && !obPending() && OB.had && lsGet("kpss_ob") !== "1") { obReopen(); return true; } return false; }
   if (needGate()) {
     let skip = false; try { skip = !!(localStorage.getItem(BL_KEY) || localStorage.getItem(EM_KEY) || localStorage.getItem("ob_skip")); } catch(e){}
     if (skip || /(^#|&)(id_token|error)=/.test(location.hash || "")) return false;
