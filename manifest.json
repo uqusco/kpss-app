@@ -1,6 +1,6 @@
 {
-  "name": "KPSS & YKS Asistanı",
-  "short_name": "KPSS & YKS",
+  "name": "Sınav Asistanı",
+  "short_name": "Sınav",
   "description": "Sınava kalan süre, puan hesaplama, denemeler ve konu takibi: LGS, YKS, DGS, KPSS, AGS, ALES.",
   "lang": "tr",
   "dir": "ltr",

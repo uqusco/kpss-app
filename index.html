@@ -6,7 +6,7 @@
 <!-- güvenlik: sayfa sadece kendi dosyalarını, Telegram betiğini ve Buddy sunucusunu kullanabilir (veri başka adrese gönderilemez) -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://kpss-buddy.kpssasistani.workers.dev; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'; worker-src 'self'">
 <meta name="referrer" content="no-referrer">
-<title>KPSS & YKS Asistanı · LGS, YKS, DGS, KPSS, AGS</title>
+<title>Sınav Asistanı · LGS, YKS, DGS, KPSS, AGS</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 /* form rengi ilk çizimden önce belli olsun (son seçilen sınav) */
@@ -400,7 +400,7 @@ body.gated{overflow:hidden}
 <!-- ============ GİRİŞ (sadece Telegram dışında, giriş yapılmamışsa) ============ -->
 <div id="gate" style="display:none" role="dialog" aria-modal="true" aria-label="Giriş">
 <div class="ghead"><img class="glogo" id="gateLogo" alt="">
-  <h1>KPSS &amp; YKS Asistanı</h1>
+  <h1>Sınav Asistanı</h1>
   <p class="gsub">Sayaç, puan hesaplama, deneme ve konu takibi, kişisel koç ve Buddy</p></div>
 <div class="gbox">
   <div class="card" id="gateBody"></div>
@@ -3228,7 +3228,7 @@ function renderSettings(){
     <div class="card"><h2>Hesabı sil</h2>
       <p class="muted" style="margin:0 0 12px">Hesabın ve verilerin (sayaç, denemeler, konular, plan, Buddy kartların ve hakların) kalıcı olarak silinir. Geri alınamaz. Güvenlik için kalan küçük kayıtlar: Hesap silme bilgisi.</p>
       <button class="danger" id="delBtn" onclick="deleteAccount()">Hesabımı ve verilerimi sil</button></div>
-    <p class="muted" style="text-align:center;font-size:12px;margin:12px 0 0">KPSS &amp; YKS Asistanı</p>`;
+    <p class="muted" style="text-align:center;font-size:12px;margin:12px 0 0">Sınav Asistanı</p>`;
 }
 function openMail(){ try { if (inTG) return tg.openLink("mailto:uqus.co@gmail.com"); } catch(e){} location.href = "mailto:uqus.co@gmail.com"; }
 // yasal metinler: sitedeki sayfanın kendisi uygulama içinde pencerede gösterilir (tek kaynak; internet yoksa önbellekten)

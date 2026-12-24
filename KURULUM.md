@@ -1,4 +1,4 @@
-# KPSS Asistanı – Telegram Mini App Kurulumu
+# Sınav Asistanı – Telegram Mini App Kurulumu
 
 Sunucu veya kod çalıştırma gerekmez. Tek dosya (`index.html`) yeterli.
 

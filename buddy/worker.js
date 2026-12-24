@@ -1,4 +1,4 @@
-/* KPSS & YKS Asistanı — Buddy sunucusu (Cloudflare Worker + D1)
+/* Sınav Asistanı — Buddy sunucusu (Cloudflare Worker + D1)
    Görevleri:
    - Mini App'ten gelen istekleri Telegram imzasıyla (initData) doğrular → kimse başkası adına işlem yapamaz
    - Kartları saklar; kullanıcı adı ve net fotoğrafı SADECE kartı açan (hak harcayan) kişiye gönderir
@@ -106,7 +106,7 @@ export default {
       }
       if (url.pathname === "/setup") return await setup(req, url, env);
       if (url.pathname.startsWith("/api/")) return cors(await api(req, env, url, ctx), req, env);
-      return new Response("KPSS & YKS Asistanı Buddy sunucusu çalışıyor.", { headers: SEC_HEADERS });
+      return new Response("Sınav Asistanı Buddy sunucusu çalışıyor.", { headers: SEC_HEADERS });
     } catch (e) {
       console.error(e);
       return cors(json({ error: "Sunucu hatası, lütfen tekrar dene." }, 500), req, env);
@@ -506,14 +506,14 @@ async function ytApi(env, uid, list) {
   return json(out);
 }
 async function sendMail(env, to, code) {
-  const text = `KPSS & YKS Asistanı giriş kodun: ${code}\n\nKod 10 dakika geçerlidir. Kodu kimseyle paylaşma.\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.`;
-  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0F172A"><p>KPSS &amp; YKS Asistanı giriş kodun:</p>
+  const text = `Sınav Asistanı giriş kodun: ${code}\n\nKod 10 dakika geçerlidir. Kodu kimseyle paylaşma.\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0F172A"><p>Sınav Asistanı giriş kodun:</p>
     <p style="font-size:30px;font-weight:bold;letter-spacing:6px;margin:12px 0">${code}</p>
     <p>Kod 10 dakika geçerlidir. Kodu kimseyle paylaşma.</p><p style="color:#5A6478;font-size:13px">Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.</p></div>`;
   try {
     const r = await fetch(env.MAIL_API || "https://api.brevo.com/v3/smtp/email", { method: "POST",
       headers: { "api-key": env.BREVO_KEY, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ sender: { name: "KPSS & YKS Asistanı", email: env.MAIL_FROM }, to: [{ email: to }], subject: `Giriş kodun: ${code}`, textContent: text, htmlContent: html }) });
+      body: JSON.stringify({ sender: { name: "Sınav Asistanı", email: env.MAIL_FROM }, to: [{ email: to }], subject: `Giriş kodun: ${code}`, textContent: text, htmlContent: html }) });
     if (!r.ok) console.error("mail", r.status);   // adres/anahtar günlüğe yazılmaz
     return r.ok;
   } catch (e) { console.error("mail", "ağ"); return false; }
@@ -1110,7 +1110,7 @@ async function showLoginCode(env, cq, code) {
 }
 
 /* ---------------- Telegram güncellemeleri (webhook) ---------------- */
-const TERMS = `<b>KPSS & YKS Asistanı — Buddy Kullanım Koşulları</b>
+const TERMS = `<b>Sınav Asistanı — Buddy Kullanım Koşulları</b>
 
 1. Buddy, aynı sınava hazırlananların birbirini bulmasını sağlayan bir çalışma arkadaşı servisidir. Tanışma/flört amaçlı kullanılamaz. Buddy 18 yaş ve üzeri içindir.
 2. Kart açma hakkı Telegram Yıldızı ile satın alınır. İlk alımda 1 hak, sonraki her alımda aynı fiyata 2 hak verilir. Haklar süresizdir.
@@ -1245,10 +1245,10 @@ async function telegramUpdate(req, env) {
     if (lm) {
       const row = await env.DB.prepare("SELECT 1 FROM logins WHERE nonce = ?1 AND user_id IS NULL AND created > ?2").bind(lm[1], Date.now() - LOGIN_TTL).first();
       if (!row) await send(env, uid, "<b>Bağlantının süresi doldu</b>\n\nBu giriş bağlantısı eskimiş ya da daha önce kullanılmış. Uygulamaya dönüp yeniden <b>Telegram ile giriş yap</b>'a bas.");
-      else await send(env, uid, `<b>Giriş onayı</b>\n\nKPSS &amp; YKS Asistanı uygulamasına Telegram hesabınla giriş yapılmak isteniyor.\n\n<b>Bu sen misin?</b>\nSensen <b>Girişi onayla</b>'ya bas. Sana 6 haneli bir kod göndereceğim, kodu uygulamaya yazman yeterli.\n\n<blockquote><b>Güvenliğin için:</b> Bu bağlantıyı sana başkası gönderdiyse onaylama. Kodu kimseyle paylaşma, kodu alan kişi hesabına girebilir.</blockquote>`,
+      else await send(env, uid, `<b>Giriş onayı</b>\n\nSınav Asistanı uygulamasına Telegram hesabınla giriş yapılmak isteniyor.\n\n<b>Bu sen misin?</b>\nSensen <b>Girişi onayla</b>'ya bas. Sana 6 haneli bir kod göndereceğim, kodu uygulamaya yazman yeterli.\n\n<blockquote><b>Güvenliğin için:</b> Bu bağlantıyı sana başkası gönderdiyse onaylama. Kodu kimseyle paylaşma, kodu alan kişi hesabına girebilir.</blockquote>`,
         { reply_markup: { inline_keyboard: [[{ text: "Girişi onayla", callback_data: `lg:${lm[1]}` }], [{ text: "Ben değilim", callback_data: `lgx:${lm[1]}` }]] } });
     } else if (c === "/start") {
-      await send(env, uid, "<b>KPSS &amp; YKS Asistanı</b>\n\nSınava düzenli hazırlanman için ihtiyacın olan her şey tek yerde:\n\n• Sınava kalan gün ve günlük çalışma planı\n• Pomodoro ile odaklanma\n• Puan hesaplama ve deneme takibi\n• Buddy ile çalışma arkadaşı bulma (18 yaş ve üzeri)\n\nKPSS, YKS, AGS, DGS, ALES ve LGS için hazır. Başlamak için aşağıdaki düğmeye bas.",
+      await send(env, uid, "<b>Sınav Asistanı</b>\n\nSınava düzenli hazırlanman için ihtiyacın olan her şey tek yerde:\n\n• Sınava kalan gün ve günlük çalışma planı\n• Pomodoro ile odaklanma\n• Puan hesaplama ve deneme takibi\n• Buddy ile çalışma arkadaşı bulma (18 yaş ve üzeri)\n\nKPSS, YKS, AGS, DGS, ALES ve LGS için hazır. Başlamak için aşağıdaki düğmeye bas.",
         { reply_markup: { inline_keyboard: [[{ text: "Uygulamayı aç", web_app: { url: env.WEBAPP_URL } }]] } });
     } else if (c === "/terms" || c === "/kosullar") {
       await send(env, uid, (isFree(env) ? (freeDaily(env) > 0 ? `<b>Buddy şu an ücretsiz:</b> günde ${freeDaily(env)} kart açabilirsin, satın alma kapalı.` : `<b>Buddy şu an ücretsiz:</b> satın alma kapalı; kart açma hakkı arkadaş davet ederek kazanılır (${REF_PER_CREDIT} geçerli davet = 1 hak).`) + ` Ücretli döneme geçildiğinde aşağıdaki koşullar geçerli olur.\n\n` : "") + TERMS);

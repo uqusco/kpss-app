@@ -1,4 +1,4 @@
-# KPSS & YKS Asistanı — Buddy sunucusu (Cloudflare Workers)
+# Sınav Asistanı — Buddy sunucusu (Cloudflare Workers)
 name = "kpss-buddy"
 main = "worker.js"
 compatibility_date = "2025-06-01"

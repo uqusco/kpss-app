@@ -1,4 +1,4 @@
--- KPSS & YKS Asistanı — Buddy veritabanı (Cloudflare D1)
+-- Sınav Asistanı — Buddy veritabanı (Cloudflare D1)
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,               -- Telegram kullanıcı kimliği (dışarıya hiç gönderilmez)
   first_seen INTEGER NOT NULL,          -- ms
