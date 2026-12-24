@@ -1,7 +1,7 @@
 /* KPSS & YKS Asistanı — çevrimdışı açılış (sadece Telegram dışında kaydedilir: Play Store uygulaması / tarayıcı).
    Kural: önce ağ (en yeni sürüm); ağ yoksa ya da 2,5 sn'de cevap vermezse son kaydedilen kopya. Sadece bu sitenin dosyaları;
    Telegram, Buddy sunucusu gibi başka adreslere dokunulmaz. Sürüm değişince CACHE adını artır. */
-const CACHE = "kpss-asistan-v7";
+const CACHE = "kpss-asistan-v8";
 const CORE = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png",
   "./gizlilik.html", "./aydinlatma.html", "./hesap-silme.html", "./yasal.css",
   "./fonts/jakarta-latin.woff2", "./fonts/jakarta-latin-ext.woff2"];
