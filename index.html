@@ -163,15 +163,15 @@ body.kb nav{display:none}   /* klavye açık: alt menü yazı kutusunu kapatmas�
 .adbanner img{width:64px;height:64px;border-radius:18px;object-fit:cover;flex:none}
 
 /* ---------- Pomodoro ---------- */
-.ring{width:min(236px,68vw);margin:16px auto;position:relative}
-.ring svg{display:block;width:100%;height:auto;transform:rotate(-90deg)}
+.ring{width:min(284px,79vw);margin:18px auto;position:relative}
+.ring>svg{display:block;width:100%;height:auto;transform:rotate(-90deg)}
 .ring .center{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.ring .big{font-size:min(56px,15vw)}
-.pdur{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
-.pdur button,.pdur .pin{background:var(--band);color:var(--text);border-radius:99px;font-size:15px;font-weight:600;min-height:46px;padding:0 18px;border:1px solid var(--line)}
-.pdur button.on,.pdur .pin.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent)}
-.pdur .pin{display:flex;align-items:center;gap:4px;margin:0;cursor:text;padding:0 14px}
-.pdur .pin input{width:56px;height:44px;min-height:44px;padding:0;border:0;background:transparent;font:inherit;font-size:16px;color:inherit;text-align:center}
+.ring .big{font-size:min(44px,11vw)}
+.ring .big.uzun{font-size:min(36px,9vw)}   /* 100 dakika ve üstü */
+.ring .pm{position:absolute;top:50%;width:46px;height:46px;min-height:46px;margin-top:-23px;padding:0;border-radius:50%;background:var(--band);color:var(--text);border:1px solid var(--line);display:grid;place-items:center;touch-action:manipulation}
+.ring .pm .ic{width:22px;height:22px;stroke-width:2.6}
+#pomoMinus{left:9.5%}#pomoPlus{right:9.5%}
+.ring .pm[hidden]{display:none}
 #pomoTask{text-align:center;margin:14px 0 0;font-weight:700;overflow-wrap:anywhere}
 
 /* ---------- Plan (koç) ---------- */
@@ -375,7 +375,7 @@ body.gated{overflow:hidden}
 .bempty{text-align:center;padding:30px 18px}
 .bempty .e{font-size:42px;line-height:1;width:92px;height:92px;border-radius:50%;margin:0 auto 16px;background:var(--sel);display:flex;align-items:center;justify-content:center}
 .bempty h2{font-size:22px}
-@media (max-width:350px){.pdur{gap:6px}.pdur button{padding:0 12px}.pdur .pin{padding:0 8px}.pdur .pin input{width:46px}.exg button{padding:13px 12px}.seg button{font-size:13px}.card{padding:16px 14px}#hStreak{padding:0 10px}}
+@media (max-width:350px){.ring .pm{width:44px;height:44px;min-height:44px;margin-top:-22px}.exg button{padding:13px 12px}.seg button{font-size:13px}.card{padding:16px 14px}#hStreak{padding:0 10px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -455,11 +455,13 @@ body.gated{overflow:hidden}
       <button data-kind="break">Mola</button>
     </div>
     <p id="pomoTask"></p>
-    <div class="pdur" id="pomoDur" role="group" aria-label="Süre"></div>
     <div class="ring">
       <svg viewBox="0 0 220 220" aria-hidden="true"><circle cx="110" cy="110" r="96" fill="none" stroke="var(--band)" stroke-width="14"/>
         <circle id="pomoArc" cx="110" cy="110" r="96" stroke="url(#gGrad)" stroke-width="14" fill="none" stroke-linecap="round" stroke-dasharray="603.19" stroke-dashoffset="0"/></svg>
       <div class="center"><div class="big" id="pomoTime">25:00</div><div class="muted" id="pomoLabel">Odak</div></div>
+      <span id="pomoSay" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>
+      <button class="pm" id="pomoMinus" aria-label="5 dakika azalt" onclick="pomoStep(-1)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button class="pm" id="pomoPlus" aria-label="5 dakika artır" onclick="pomoStep(1)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
     <div class="grid2">
       <button id="pomoBtn" onclick="pomoToggle()">Başlat</button>
@@ -1487,42 +1489,38 @@ setInterval(tick, 1000);
 /* ---------- Pomodoro ---------- */
 const CIRC = 603.19;
 let pomo = { total: 25*60, left: 25*60, running: false, end: 0, timer: null, focus: true };
-/* Odak / Mola: her birinin hazır süreleri (odak 25-50, mola 5-15) ya da "Özel" kutusuna yazılan süre (1–180 dk).
-   Seçilen süre her tür için ayrı hatırlanır ve hesaba kaydedilir. */
-const POMO_PRESETS = { focus: [25, 50], break: [5, 15] };
+/* Odak / Mola süresi halkanın içindeki − ve + ile 5'er dakika değişir. Her tür için ayrı hatırlanır ve hesaba kaydedilir. */
+const POMO_DEF = { focus: 25, break: 5 }, POMO_MAX = { focus: 180, break: 60 }, POMO_STEP = 5;
 let pomoKind = "focus";
 const pomoKey = (k) => k === "focus" ? "pomo_focus" : "pomo_break";
-function pomoDurGet(k){ const v = Math.round(+store.get(pomoKey(k), 0)); return v >= 1 && v <= 180 ? v : POMO_PRESETS[k][0]; }
+function pomoDurGet(k){ const v = Math.round(+store.get(pomoKey(k), 0)); return v >= 1 && v <= 180 ? v : POMO_DEF[k]; }
 function pomoSet(min, focus){ pomoStop(); pomo.total = pomo.left = min*60; pomo.focus = focus; pomoLabel.textContent = focus ? "Odak" : "Mola"; pomoDraw(); }
-function pomoDurMark(){
-  const cur = pomoDurGet(pomoKind), custom = !POMO_PRESETS[pomoKind].includes(cur);
-  pomoDur.querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.m === cur));
-  pomoDur.querySelector(".pin")?.classList.toggle("on", custom);
-}
+// düğmeler yalnız oturum başlamamışken görünür (çalışırken ya da duraklatılmışken süre yanlışlıkla sıfırlanmasın)
 function renderPomoDur(){
-  if (document.activeElement && document.activeElement.id === "pomoCustomIn") return pomoDurMark();   // yazarken kutu yeniden çizilmesin
-  const cur = pomoDurGet(pomoKind), custom = !POMO_PRESETS[pomoKind].includes(cur);
-  pomoDur.innerHTML = POMO_PRESETS[pomoKind].map(m => `<button data-m="${m}">${m} dk</button>`).join("") +
-    `<label class="pin"><input id="pomoCustomIn" type="number" inputmode="numeric" min="1" max="180" placeholder="Özel" aria-label="Özel süre (dakika)" value="${custom ? cur : ""}"><span>dk</span></label>`;
-  pomoDur.querySelectorAll("button").forEach(b => b.onclick = () => { pomoDur.querySelector("input").value = ""; pomoDurSet(+b.dataset.m); haptic(); });
-  pomoDur.querySelector("input").oninput = (e) => { const v = Math.round(+e.target.value); if (v >= 1 && v <= 180) pomoDurSet(v); };   // yazarken geçici boş/yanlış değer: süre değişmez
-  pomoDurMark();
+  const cur = pomoDurGet(pomoKind), idle = !pomo.running && pomo.left === pomo.total;
+  pomoMinus.hidden = pomoPlus.hidden = !idle;
+  pomoMinus.disabled = cur <= POMO_STEP; pomoPlus.disabled = cur >= POMO_MAX[pomoKind];
 }
-function pomoDurSet(v){ store.set(pomoKey(pomoKind), v); pomoDurMark(); pomoSet(v, pomoKind === "focus"); }
+function pomoStep(d){   // 5'in katlarına oturur: 37 → 40 ya da 35
+  const cur = pomoDurGet(pomoKind), v = Math.min(POMO_MAX[pomoKind], Math.max(POMO_STEP, d > 0 ? (Math.floor(cur / POMO_STEP) + 1) * POMO_STEP : (Math.ceil(cur / POMO_STEP) - 1) * POMO_STEP));
+  if (v !== cur) { store.set(pomoKey(pomoKind), v); pomoSet(v, pomoKind === "focus"); pomoSay.textContent = v + " dakika"; }
+  haptic();
+}
 document.querySelectorAll("#pomoMode button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#pomoMode button").forEach(x => x.classList.toggle("on", x === b));
-  pomoKind = b.dataset.kind; renderPomoDur(); pomoSet(pomoDurGet(pomoKind), pomoKind === "focus"); haptic();
+  pomoKind = b.dataset.kind; pomoSet(pomoDurGet(pomoKind), pomoKind === "focus"); haptic();
 });
-renderPomoDur(); pomo.total = pomo.left = pomoDurGet("focus") * 60;
+pomo.total = pomo.left = pomoDurGet("focus") * 60; renderPomoDur();
 function pomoDraw(){
   const m = Math.floor(pomo.left/60), s = Math.floor(pomo.left%60);
   pomoTime.textContent = `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
-  pomoArc.style.strokeDashoffset = CIRC * (1 - pomo.left/pomo.total);
+  pomoTime.classList.toggle("uzun", m > 99);
+  pomoArc.style.strokeDashoffset = CIRC * (1 - pomo.left/pomo.total); renderPomoDur();
 }
 function pomoToggle(){ pomo.running ? pomoStop() : pomoStart(); haptic("medium"); }
 function pomoStart(){
   buddyPing();   // günün ilk bildirimi: sunucu oturumun gerçekten geçen süresini buradan ölçer
-  pomo.running = true; pomo.end = Date.now() + pomo.left*1000; pomoBtn.textContent = "Duraklat"; renderToday();
+  pomo.running = true; pomo.end = Date.now() + pomo.left*1000; pomoBtn.textContent = "Duraklat"; renderToday(); renderPomoDur();
   pomo.mode = mode;   // dakikalar oturumu başlattığın sınava yazılır (arada sınav değiştirilse de)
   try { if (can("6.2")) tg.enableClosingConfirmation(); } catch(e){}
   pomo.timer = setInterval(() => {
@@ -1531,7 +1529,7 @@ function pomoStart(){
   }, 250);
 }
 function pomoStop(){
-  pomo.running = false; clearInterval(pomo.timer); pomoBtn.textContent = "Başlat"; renderToday();
+  pomo.running = false; clearInterval(pomo.timer); pomoBtn.textContent = "Başlat"; renderToday(); renderPomoDur();
   try { if (can("6.2")) tg.disableClosingConfirmation(); } catch(e){}
 }
 function pomoReset(){ pomoStop(); pomo.left = pomo.total; pomoDraw(); }
@@ -2498,7 +2496,7 @@ function bLoginView(){
   gateBody.innerHTML = waiting
     ? `<h2>Telegram'da onayla</h2>
        <ol style="margin:0 0 12px;padding-left:20px"><li>Telegram'da <b>@${esc(bBotName())}</b> açıldı. <b>Başlat</b>'a bas.</li>
-         <li><b>✅ Girişi onayla</b>'ya bas.</li><li>Botun verdiği <b>6 haneli kodu</b> buraya yaz.</li></ol>
+         <li><b>Girişi onayla</b>'ya bas.</li><li>Botun verdiği <b>6 haneli kodu</b> buraya yaz.</li></ol>
        ${errP}
        <input id="bLoginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="Kod (6 hane)"
          style="width:100%;font-size:22px;letter-spacing:6px;text-align:center;margin:0 0 10px" onkeydown="if(event.key==='Enter')bLoginVerify()">

@@ -28,7 +28,7 @@ const launchAt = (env) => { const t = Date.parse(env.LAUNCH_AT || ""); return is
 const preLaunch = (env, now = Date.now()) => now < launchAt(env);
 const launchText = (env) => new Date(launchAt(env)).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "Europe/Istanbul" });
 
-const LAUNCH_BATCH = 40;   // Workers ücretsiz planında bir çalışmada en fazla 50 dış istek; kalanlar 5 dk sonraki çalışmada
+const LAUNCH_BATCH = 25;   // ücretsiz planda bir çalışmada en fazla 50 dış istek ve 50 veritabanı sorgusu (temizlik ve bot tanıtımı da aynı çalışmada); kalanlar 5 dk sonra
 async function launchNotify(env) {
   if (!launchAt(env) || preLaunch(env)) return;
   const st = await env.DB.prepare("SELECT v FROM settings WHERE k = 'launch_sent'").first();
@@ -43,7 +43,7 @@ async function launchNotify(env) {
     const rows = await env.DB.prepare(`SELECT DISTINCT c.user_id FROM cards c JOIN users u ON u.id = c.user_id
       WHERE u.banned = 0 AND u.adult_at IS NOT NULL AND c.hidden = 0 AND c.published = 1 AND c.user_id > ?1 ORDER BY c.user_id LIMIT ?2`).bind(last, LAUNCH_BATCH).all();
     for (const r of rows.results) {
-      const res = await send(env, r.user_id, "🚀 <b>Buddy açıldı!</b>\nArtık kartlara bakıp çalışma arkadaşını bulabilirsin. 🎲 <b>Rastgele eşleş</b>'i de dene!",
+      const res = await send(env, r.user_id, "<b>Buddy açıldı</b>\n\nArtık kartlara bakıp çalışma arkadaşını bulabilirsin. Karar veremezsen <b>Rastgele eşleş</b>'i dene.",
         { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } });
       // geçici hata (429, sunucu hatası, ağ): imleç ilerlemez, bir sonraki çalışmada bu kişiden devam edilir.
       // kalıcı hata (kişi botu engellemiş / sohbet yok: 400, 403): atlanır
@@ -58,8 +58,39 @@ async function launchNotify(env) {
   }
 }
 
+// Botun fotoğrafı ve tanıtım yazıları: BRAND_VER değişince bir sonraki zamanlanmış çalışmada BİR KEZ güncellenir.
+// Olmazsa 5 dakikada bir yeniden denenir, en fazla 5 kez. Fotoğraf uygulamanın adresindeki bot-foto.jpg dosyasıdır.
+const BRAND_VER = "gece1", BRAND_TRIES = 5;
+const BOT_SHORT = "Sınava kalan gün, günlük plan, Pomodoro, puan hesaplama ve deneme takibi. KPSS, YKS, AGS, DGS, ALES ve LGS.";
+const BOT_ABOUT = "Sınava düzenli hazırlanman için çalışma asistanın.\n\n• Sınava kalan gün ve günlük plan\n• Pomodoro ile odaklanma\n• Puan hesaplama ve deneme takibi\n• Buddy ile çalışma arkadaşı (18 yaş ve üzeri)\n\nKPSS, YKS, AGS, DGS, ALES ve LGS için.";
+async function brandBot(env) {
+  if (!env.WEBAPP_URL) return;
+  const v = (await env.DB.prepare("SELECT v FROM settings WHERE k = 'bot_brand'").first())?.v || "";
+  if (v === BRAND_VER) return;
+  // yarım kalan iş: "sürüm:deneme" ya da fotoğraf yüklendiyse "sürüm:deneme:p" (aynı fotoğraf ikinci kez yüklenmez)
+  const [ver, tries, photo] = v.split(":"), same = ver === BRAND_VER, n = same ? +tries || 0 : 0;
+  let done = same && photo === "p";
+  if (n >= BRAND_TRIES) return;
+  const save = (x) => env.DB.prepare("INSERT INTO settings (k, v) VALUES ('bot_brand', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(x).run();
+  let img = null;
+  if (!done) {   // resim henüz yayında değilse deneme hakkı harcanmaz
+    img = await fetch(new URL("bot-foto.jpg", env.WEBAPP_URL));
+    if (!img.ok) return void console.error("bot fotoğrafı yayında değil", img.status);
+  }
+  await save(`${BRAND_VER}:${n + 1}${done ? ":p" : ""}`);   // önce sayaç: yarıda kesilse de sonsuza kadar denenmez
+  if (!done) {
+    const fd = new FormData();
+    fd.append("photo", JSON.stringify({ type: "static", photo: "attach://foto" }));
+    fd.append("foto", new Blob([await img.arrayBuffer()], { type: "image/jpeg" }), "foto.jpg");
+    const r = await fetch(`${env.TG_API || "https://api.telegram.org"}/bot${env.BOT_TOKEN}/setMyProfilePhoto`, { method: "POST", body: fd }).then(x => x.json());
+    if (r.ok) { done = true; await save(`${BRAND_VER}:${n + 1}:p`); } else console.error("telegram setMyProfilePhoto", r.description);
+  }
+  const a = await tg(env, "setMyShortDescription", { short_description: BOT_SHORT }), b = await tg(env, "setMyDescription", { description: BOT_ABOUT });
+  if (done && a.ok && b.ok) await save(BRAND_VER);
+}
+
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(launchNotify(env)); ctx.waitUntil(cleanupLogins(env).catch(e => console.error("cleanup", e))); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(launchNotify(env)); ctx.waitUntil(brandBot(env).catch(e => console.error("brand", String(e).replaceAll(env.BOT_TOKEN || "\u0000", "***")))); ctx.waitUntil(cleanupLogins(env).catch(e => console.error("cleanup", e))); },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     // şifresiz (http) istek kabul edilmez: oturum anahtarı ağda açık gitmesin
@@ -149,7 +180,7 @@ async function notifyOwner(env, card, now) {
     const ok = await env.DB.prepare("UPDATE users SET notified_at = ?1 WHERE id = ?2 AND (notified_at IS NULL OR notified_at < ?3)")
       .bind(now, card.user_id, now - NOTIFY_GAP).run();
     if (!ok.meta.changes || card.user_id < 0) return;   // Google/e-posta hesabı: Telegram'dan bildirim gönderilemez
-    await send(env, card.user_id, `👀 <b>${escH(card.exam.toUpperCase())} Buddy kartın açıldı!</b>\nBiri kullanıcı adını gördü, sana yazabilir. 💬\n\n🔒 Tanımadığın kişilerle adres, telefon gibi kişisel bilgilerini paylaşma.`,
+    await send(env, card.user_id, `<b>${escH(card.exam.toUpperCase())} Buddy kartın açıldı</b>\n\nBiri kullanıcı adını gördü, sana yazabilir.\n\nTanımadığın kişilerle adres, telefon gibi kişisel bilgilerini paylaşma.`,
       { reply_markup: { inline_keyboard: [[{ text: "Buddy'yi aç", web_app: { url: env.WEBAPP_URL } }]] } });
   } catch (e) { console.error("notify", e); }
 }
@@ -521,7 +552,7 @@ async function loginApi(req, env, path) {
       const done = await env.DB.prepare("DELETE FROM logins WHERE nonce = ?1 RETURNING user_id").bind(nonce).first();
       if (!done) return err("Giriş süresi doldu. Tekrar 'Telegram ile giriş yap'a bas.", 410, { expired: true });
       const uid = done.user_id, res = await issueSession(env, uid, consent, { prov: "tg" });
-      await send(env, uid, "📱 <b>Yeni bir cihazda Buddy'ye giriş yapıldı.</b>\nBu sen değilsen hemen /cikis yaz: bütün cihazlardaki girişler kapanır.");
+      await send(env, uid, "<b>Yeni bir cihazda giriş yapıldı</b>\n\nBu sen değilsen hemen /cikis yaz: bütün cihazlardaki girişler kapanır.");
       return res;
     }
     const left = LOGIN_TRIES - t.tries;
@@ -998,7 +1029,7 @@ async function checkReferral(env, user) {
     env.DB.prepare(`UPDATE users SET credits = credits + (CAST(ref_count / ?2 AS INTEGER) - ref_rewarded), ref_rewarded = CAST(ref_count / ?2 AS INTEGER)
       WHERE id = ?1 AND banned = 0 AND CAST(ref_count / ?2 AS INTEGER) > ref_rewarded`).bind(user.ref_by, REF_PER_CREDIT),
   ]);
-  if (res[2].meta.changes && user.ref_by > 0) await send(env, user.ref_by, `🎉 ${REF_PER_CREDIT} arkadaşın uygulamayı kullanmaya başladı. <b>1 Buddy kart açma hakkı</b> kazandın!`);
+  if (res[2].meta.changes && user.ref_by > 0) await send(env, user.ref_by, `<b>1 Buddy kart açma hakkı kazandın</b>\n\n${REF_PER_CREDIT} arkadaşın uygulamayı kullanmaya başladı.`);
 }
 
 // yönetici: bağlanmış gizli grup (settings.admin_chat); yoksa eski ADMIN_ID ayarı
@@ -1017,7 +1048,7 @@ async function adminCmd(env, c, rest, arg, to) {
   else if (c === "/cevap") {
       const [dest, ...t] = rest;
       if (/^\d+$/.test(dest || "") && t.length) {
-        const r = await send(env, +dest, "🛟 <b>Destek cevabı</b>\n" + escH(t.join(" ")));
+        const r = await send(env, +dest, "<b>Destek cevabı</b>\n\n" + escH(t.join(" ")));
         await send(env, to, r.ok ? "Gönderildi." : "⚠️ Gönderilemedi: " + escH(r.description || "bilinmeyen hata") + "\nKişi botu engellemiş ya da kimlik yanlış olabilir.");
       }
       else await send(env, to, "Kullanım: /cevap KULLANICI_ID mesaj");
@@ -1045,7 +1076,7 @@ async function adminCmd(env, c, rest, arg, to) {
             // iade: hak ve alım sayısı geri alınır (yeniden alırsa "ilk alım" kuralı doğru işler)
             env.DB.prepare("UPDATE users SET credits = MAX(0, credits - ?), purchases = MAX(0, purchases - 1) WHERE id = ?").bind(pay.credits, pay.user_id),
           ]);
-          await send(env, to, "İade edildi."); await send(env, pay.user_id, "↩️ Ödemen iade edildi.");
+          await send(env, to, "İade edildi."); await send(env, pay.user_id, "Ödemen iade edildi.");
         } else await send(env, to, "İade başarısız: " + escH(r.description || ""));
       }
   } else if (c === "/odemeler") {
@@ -1071,8 +1102,8 @@ async function sendPhotoData(env, chat_id, dataUrl, caption) {
 
 // onaydan sonra kodu göster: onay mesajı koda dönüşür; düzenlenemezse yeni mesaj olarak gönderilir
 async function showLoginCode(env, cq, code) {
-  await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "✅ Onaylandı. Kodu uygulamaya yaz." });
-  const text = `✅ <b>Onaylandı.</b> Uygulamaya dön ve bu kodu yaz:\n\n<code>${escH(code)}</code>\n\n🔒 Bu kodu kimseyle paylaşma. Kodu isteyen biri hesabını ele geçirmeye çalışıyordur. Kod 10 dakika geçerli.`;
+  await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Onaylandı. Kodu uygulamaya yaz." });
+  const text = `<b>Giriş onaylandı</b>\n\nGiriş kodun:\n\n<code>${escH(code)}</code>\n\nKoda dokunup kopyala, sonra uygulamaya dönüp yaz. Giriş, uygulamada başlattığın andan itibaren 10 dakika geçerli.\n\n<blockquote><b>Kodu kimseyle paylaşma.</b> Senden kodu isteyen kişi hesabına girmeye çalışıyordur.</blockquote>`;
   const r = await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, parse_mode: "HTML", text });
   if (!r?.ok && !/not modified/i.test(r?.description || "")) await send(env, cq.message.chat.id, text);
   return new Response("ok");
@@ -1122,7 +1153,7 @@ async function telegramUpdate(req, env) {
     ]);
     if (res[2].meta.changes) {   // bu ödeme şimdi işlendi (tekrar gelen bildirimde mesaj gitmez)
       const pay = await env.DB.prepare("SELECT credits FROM payments WHERE charge_id = ?").bind(ch).first();
-      await send(env, uid, `✅ Ödemen alındı. <b>${pay.credits} Buddy kart açma hakkı</b> hesabına eklendi. Uygulamaya dönüp kartları açabilirsin.`);
+      await send(env, uid, `<b>Ödemen alındı</b>\n\n<b>${pay.credits} Buddy kart açma hakkı</b> hesabına eklendi. Uygulamaya dönüp kartları açabilirsin.`);
     }
     return new Response("ok");
   }
@@ -1134,7 +1165,7 @@ async function telegramUpdate(req, env) {
       let text = "Vazgeçildi. Hesabın silinmedi.";
       if (cq.message?.chat?.type !== "private") text = "Geçersiz.";
       else if (hs[1] === "hsil" && !(Date.now() - (+hs[2] || 0) < LOGIN_TTL)) text = "Bu onayın süresi doldu. Hesabını silmek için tekrar /hesabisil yaz.";
-      else if (hs[1] === "hsil") { await deleteAccount(env, cq.from.id); text = "✅ Hesabın ve sunucudaki verilerin silindi. Kuralların aşılmaması için saklanan küçük kayıtlar Hesap silme bilgisi sayfasında yazıyor."; }
+      else if (hs[1] === "hsil") { await deleteAccount(env, cq.from.id); text = "Hesabın ve sunucudaki verilerin silindi. Kuralların aşılmaması için saklanan küçük kayıtlar Hesap silme bilgisi sayfasında yazıyor."; }
       await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
       if (cq.message) await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text });
       return new Response("ok");
@@ -1157,7 +1188,7 @@ async function telegramUpdate(req, env) {
         const again = await env.DB.prepare("SELECT code FROM logins WHERE nonce = ?1 AND user_id = ?2 AND created > ?3 AND tries < ?4")
           .bind(lg[2], cq.from.id, Date.now() - LOGIN_TTL, LOGIN_TRIES).first();
         if (again) return showLoginCode(env, cq, again.code);
-        text = "⌛ Bu girişin süresi dolmuş ya da kullanılmış. Uygulamadan tekrar dene.";
+        text = "Bu girişin süresi dolmuş ya da kullanılmış. Uygulamadan tekrar dene.";
       }
       await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
       if (cq.message) await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text });
@@ -1213,16 +1244,16 @@ async function telegramUpdate(req, env) {
     const lm = c === "/start" && /^login_([a-z0-9]{24})$/.exec(rest[0] || "");
     if (lm) {
       const row = await env.DB.prepare("SELECT 1 FROM logins WHERE nonce = ?1 AND user_id IS NULL AND created > ?2").bind(lm[1], Date.now() - LOGIN_TTL).first();
-      if (!row) await send(env, uid, "⌛ Bu giriş bağlantısının süresi dolmuş ya da kullanılmış. Uygulamada tekrar <b>Telegram ile giriş yap</b>'a bas.");
-      else await send(env, uid, `🔐 <b>Uygulamaya giriş</b>\n\nKPSS & YKS Asistanı uygulamasında <b>Telegram ile giriş yap</b>'a <b>sen</b> bastıysan onayla. Onaylayınca sana 6 haneli bir kod vereceğim, onu uygulamaya yaz.\n\n⚠️ Bu bağlantıyı sana başkası gönderdiyse <b>ONAYLAMA</b> ve kodu kimseyle paylaşma: kodu alan kişi Buddy hesabına girer.`,
-        { reply_markup: { inline_keyboard: [[{ text: "✅ Girişi onayla", callback_data: `lg:${lm[1]}` }], [{ text: "❌ Ben değilim", callback_data: `lgx:${lm[1]}` }]] } });
+      if (!row) await send(env, uid, "<b>Bağlantının süresi doldu</b>\n\nBu giriş bağlantısı eskimiş ya da daha önce kullanılmış. Uygulamaya dönüp yeniden <b>Telegram ile giriş yap</b>'a bas.");
+      else await send(env, uid, `<b>Giriş onayı</b>\n\nKPSS &amp; YKS Asistanı uygulamasına Telegram hesabınla giriş yapılmak isteniyor.\n\n<b>Bu sen misin?</b>\nSensen <b>Girişi onayla</b>'ya bas. Sana 6 haneli bir kod göndereceğim, kodu uygulamaya yazman yeterli.\n\n<blockquote><b>Güvenliğin için:</b> Bu bağlantıyı sana başkası gönderdiyse onaylama. Kodu kimseyle paylaşma, kodu alan kişi hesabına girebilir.</blockquote>`,
+        { reply_markup: { inline_keyboard: [[{ text: "Girişi onayla", callback_data: `lg:${lm[1]}` }], [{ text: "Ben değilim", callback_data: `lgx:${lm[1]}` }]] } });
     } else if (c === "/start") {
-      await send(env, uid, "📚 <b>KPSS & YKS Asistanı</b>'na hoş geldin!\n\nPuan hesapla, denemelerini takip et, kişisel koçunla plan yap. 💎 Buddy ile çalışma arkadaşı bul.",
-        { reply_markup: { inline_keyboard: [[{ text: "Uygulamayı Aç", web_app: { url: env.WEBAPP_URL } }]] } });
+      await send(env, uid, "<b>KPSS &amp; YKS Asistanı</b>\n\nSınava düzenli hazırlanman için ihtiyacın olan her şey tek yerde:\n\n• Sınava kalan gün ve günlük çalışma planı\n• Pomodoro ile odaklanma\n• Puan hesaplama ve deneme takibi\n• Buddy ile çalışma arkadaşı bulma (18 yaş ve üzeri)\n\nKPSS, YKS, AGS, DGS, ALES ve LGS için hazır. Başlamak için aşağıdaki düğmeye bas.",
+        { reply_markup: { inline_keyboard: [[{ text: "Uygulamayı aç", web_app: { url: env.WEBAPP_URL } }]] } });
     } else if (c === "/terms" || c === "/kosullar") {
-      await send(env, uid, (isFree(env) ? (freeDaily(env) > 0 ? `🎁 <b>Buddy şu an ücretsiz:</b> günde ${freeDaily(env)} kart açabilirsin, satın alma kapalı.` : `🎁 <b>Buddy şu an ücretsiz:</b> satın alma kapalı; kart açma hakkı arkadaş davet ederek kazanılır (${REF_PER_CREDIT} geçerli davet = 1 hak).`) + ` Ücretli döneme geçildiğinde aşağıdaki koşullar geçerli olur.\n\n` : "") + TERMS);
+      await send(env, uid, (isFree(env) ? (freeDaily(env) > 0 ? `<b>Buddy şu an ücretsiz:</b> günde ${freeDaily(env)} kart açabilirsin, satın alma kapalı.` : `<b>Buddy şu an ücretsiz:</b> satın alma kapalı; kart açma hakkı arkadaş davet ederek kazanılır (${REF_PER_CREDIT} geçerli davet = 1 hak).`) + ` Ücretli döneme geçildiğinde aşağıdaki koşullar geçerli olur.\n\n` : "") + TERMS);
     } else if (c === "/support" || c === "/paysupport" || c === "/destek") {
-      if (!arg) await send(env, uid, "🛟 <b>Destek</b>\nSorununu bu komutla birlikte yaz, örnek:\n<code>/paysupport Ödeme yaptım ama hak eklenmedi</code>\n\nTelegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları burada çözülür.");
+      if (!arg) await send(env, uid, "<b>Destek</b>\n\nSorununu bu komutla birlikte yaz, örnek:\n<code>/paysupport Ödeme yaptım ama hak eklenmedi</code>\n\nTelegram desteği ve bot desteği, bu bot üzerinden yapılan satın alımlarda yardımcı olamaz; ödeme konuları burada çözülür.");
       else {
         // kişi başı günde en fazla SUPPORT_PER_DAY mesaj (yönetici mesaj yağmuruna tutulmasın)
         const sent = await env.DB.prepare("SELECT COUNT(*) n FROM support WHERE user_id = ? AND at > ?").bind(uid, Date.now() - DAY).first();
@@ -1231,15 +1262,15 @@ async function telegramUpdate(req, env) {
           await env.DB.prepare("INSERT INTO support (user_id, at) VALUES (?, ?)").bind(uid, Date.now()).run();
           const ad = await adminChat(env);
           if (ad) await send(env, ad, `🛟 <b>Destek talebi</b> (${escH(c)})\nKullanıcı: <code>${uid}</code>\n${escH(arg.slice(0, 1500))}\n\nCevap: <code>/cevap ${uid} mesaj</code>`);
-          await send(env, uid, "✅ Mesajın iletildi. En kısa sürede bu sohbetten cevap verilecek.");
+          await send(env, uid, "Mesajın iletildi. En kısa sürede bu sohbetten cevap verilecek.");
         }
       }
     } else if (c === "/hesabisil") {
-      await send(env, uid, "🗑 <b>Hesabı sil</b>\n\nBuddy kartların, hakların, davetlerin, açtığın kartlar ve Play Store uygulamasındaki verilerin (sayaç, denemeler, konular, plan) <b>kalıcı olarak silinir</b>. Geri alınamaz. Kuralların aşılmaması için birkaç küçük kayıt kalır (Ayarlar → Hesap silme bilgisi).\n\nTelegram içindeki uygulamada telefonuna ve Telegram bulutuna kaydedilen verileri de silmek için uygulamada ⚙️ Ayarlar → Hesabı sil'i kullan.",
-        { reply_markup: { inline_keyboard: [[{ text: "🗑 Evet, hesabımı sil", callback_data: "hsil:" + Date.now() }], [{ text: "Vazgeç", callback_data: "hsilx" }]] } });
+      await send(env, uid, "<b>Hesabı sil</b>\n\nBuddy kartların, hakların, davetlerin, açtığın kartlar ve Play Store uygulamasındaki verilerin (sayaç, denemeler, konular, plan) <b>kalıcı olarak silinir</b>. Geri alınamaz. Kuralların aşılmaması için birkaç küçük kayıt kalır (Ayarlar → Hesap silme bilgisi).\n\nTelegram içindeki uygulamada telefonuna ve Telegram bulutuna kaydedilen verileri de silmek için uygulamada ⚙️ Ayarlar → Hesabı sil'i kullan.",
+        { reply_markup: { inline_keyboard: [[{ text: "Evet, hesabımı sil", callback_data: "hsil:" + Date.now() }], [{ text: "Vazgeç", callback_data: "hsilx" }]] } });
     } else if (c === "/cikis") {
       const r = await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid).run();
-      await send(env, uid, r.meta.changes ? `🔒 Bütün cihazlardaki Buddy girişlerin kapatıldı (${r.meta.changes} cihaz). Telegram içindeki uygulama etkilenmez.` : "Telegram dışında açık bir Buddy girişin yok.");
+      await send(env, uid, r.meta.changes ? `Bütün cihazlardaki Buddy girişlerin kapatıldı (${r.meta.changes} cihaz). Telegram içindeki uygulama etkilenmez.` : "Telegram dışında açık bir Buddy girişin yok.");
     } else if (c === "/benimid") {
       await send(env, uid, `Telegram kimliğin: <code>${uid}</code>`);
     } else if (isAdmin) await adminCmd(env, c, rest, arg, uid);
