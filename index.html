@@ -2354,7 +2354,7 @@ const bErrorBox = (e) => `<div class="bempty"><div class="e">${e.data?.banned ? 
    kişi kodu buraya yazar ve oturum anahtarı alınır. Kod uygulamaya hiç gelmez (başkasının gönderdiği linkle hesap ele geçirilemez). */
 const BL = { nonce: "", link: "", until: 0, busy: false, err: "", mode: "", em: null, opts: null };
 // Gizlilik Politikası kabulü: giriş düğmeleri ancak kutu işaretlenince çalışır; kabul edilen sürüm (tarih) sunucuda kayda geçer
-const CONSENT_VER = "2026-12-22";
+const CONSENT_VER = "2026-12-24";
 const bConsent = () => { try { return localStorage.getItem("consent_ver") === CONSENT_VER; } catch(e){ return false; } };
 function bConsentSet(on){
   try { on ? localStorage.setItem("consent_ver", CONSENT_VER) : localStorage.removeItem("consent_ver"); } catch(e){}
@@ -3091,7 +3091,7 @@ function renderSettings(){
       ${row("E-posta", "openMail()", "uqus.co@gmail.com")}
       <p class="muted" style="margin:8px 0 0;font-size:13px">Botta <code>/support mesajın</code> yazarak bize ulaşabilirsin.</p></div>
     <div class="card"><h2>🗑 Hesabı sil</h2>
-      <p class="muted" style="margin:0 0 12px">Hesabın ve bütün verilerin (sayaç, denemeler, konular, plan, Buddy kartların ve hakların) kalıcı olarak silinir. Geri alınamaz.</p>
+      <p class="muted" style="margin:0 0 12px">Hesabın ve verilerin (sayaç, denemeler, konular, plan, Buddy kartların ve hakların) kalıcı olarak silinir. Geri alınamaz. Güvenlik için kalan küçük kayıtlar: Hesap silme bilgisi.</p>
       <button class="danger" id="delBtn" onclick="deleteAccount()">Hesabımı ve verilerimi sil</button></div>
     <p class="muted" style="text-align:center;font-size:12px;margin:12px 0 0">KPSS &amp; YKS Asistanı</p>`;
 }
@@ -3123,7 +3123,7 @@ async function openDoc(name){
 }
 // hesabı sil: sunucu (Buddy + Telegram dışı veriler) → Telegram bulutu → bu telefon. Sunucu silinemezse hiçbir şey silinmez.
 function deleteAccount(){
-  ask("Hesabın ve bütün verilerin kalıcı olarak silinecek: sayaç, denemeler, konular, plan, Buddy kartların ve hakların. Bu işlem geri alınamaz. Devam edilsin mi?", () =>
+  ask("Hesabın ve verilerin kalıcı olarak silinecek: sayaç, denemeler, konular, plan, Buddy kartların ve hakların. Bu işlem geri alınamaz. Devam edilsin mi?", () =>
     ask("Son kez soruyorum: hesabını silmek istediğine emin misin?", doDeleteAccount));
 }
 async function doDeleteAccount(){
@@ -3143,7 +3143,7 @@ async function doDeleteAccount(){
       : "Hesap silinemedi: " + e.message);
   }
   bSetToken(""); wipeLocal(); hapticOk();
-  say("Hesabın ve bütün verilerin silindi.");
+  say("Hesabın ve verilerin silindi.");
   setTimeout(() => appReload(), 1500);
 }
 // Telegram bulutundaki bu uygulamaya ait bütün kayıtlar

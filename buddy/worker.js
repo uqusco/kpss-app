@@ -169,6 +169,13 @@ async function ensureUser(env, id, startParam) {
 }
 // silinen hesabın davet işareti: Telegram kimliği açıkça değil, gizli anahtarla özetlenmiş haliyle saklanır
 const goneHash = (env, id) => sha256((env.WEBHOOK_SECRET || "") + ":gone:" + id);
+// Hesabını silen kişinin koruma izi (kept): kaldırılan kartın sınavı, cinsiyet, il/ilçe beklemesi ve o günkü ücretsiz hak.
+// Yoksa "hesabı sil, geri gel" ile bu kuralların hepsi sıfırlanırdı. Kimlik ve il/ilçe açıkça değil, gizli anahtarla özetlenmiş haliyle durur.
+// KEEP_TTL sonunda silinir; il/ilçe izi bekleme süresi (7 gün), günlük hak izi gün bitince temizlenir.
+const KEEP_TTL = 365 * DAY;
+const keptHash = (env, id) => sha256((env.WEBHOOK_SECRET || "") + ":kept:" + id);
+const locHash = (env, id, loc) => sha256((env.WEBHOOK_SECRET || "") + ":loc:" + id + ":" + loc);
+const getKept = async (env, id) => env.DB.prepare("SELECT * FROM kept WHERE h = ?1 AND at > ?2").bind(await keptHash(env, id), Date.now() - KEEP_TTL).first();
 const packCredits = (u) => (u.purchases > 0 ? 2 : 1);   // ilk alım 1 hak, sonrakiler 2 hak (aynı fiyat)
 // Ücretsiz dönem: FREE_MODE="1" iken ödeme kapalıdır; kişi başı günde FREE_DAILY kart ücretsiz açılabilir.
 // FREE_DAILY="0": günlük ücretsiz hak yok, kart sadece davetle kazanılan hakla açılır (5 geçerli davet = 1 hak)
@@ -177,7 +184,13 @@ const freeDaily = (env) => { const n = parseInt(env.FREE_DAILY, 10); return isNa
 async function freeUsedToday(env, uid) {
   const start = Date.parse(trDay() + "T00:00:00+03:00");   // Türkiye saatiyle bugünün başı
   const r = await env.DB.prepare("SELECT COUNT(*) n FROM reveals WHERE viewer = ? AND at >= ?").bind(uid, start).first();
-  return r.n;
+  return r.n + await freeUsedBefore(env, uid);
+}
+// bugün, hesabını silmeden önce kullandığı ücretsiz haklar (silip gelerek günlük hak yenilenmesin)
+async function freeUsedBefore(env, uid) {
+  if (!freeDaily(env)) return 0;
+  const k = await getKept(env, uid);
+  return k?.used_day === trDay() ? k.used_n : 0;
 }
 
 /* ---------------- kart doğrulama ---------------- */
@@ -307,7 +320,13 @@ const SLOW = "Çok hızlı işlem yapıyorsun. Birkaç saniye bekleyip tekrar de
    yeni girişte bot haber verir, /cikis bütün cihazlardan çıkarır. */
 const LOGIN_TTL = 10 * 60 * 1000, SESSION_TTL = 180 * DAY, SESSION_MAX = 365 * DAY, LOGIN_TRIES = 5, MAX_SESSIONS = 5;   // kullanılmayan oturum 180 günde, her oturum en geç 1 yılda düşer
 // IP anahtarı: IPv6'da /64 öneki (bir ev/telefon sınırsız adres alabilir; sınır adres değiştirerek aşılmasın)
-const ipPrefix = (req) => { const ip = req.headers.get("cf-connecting-ip") || "?"; return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64" : ip; };
+const ipPrefix = (req) => {
+  const ip = (req.headers.get("cf-connecting-ip") || "?").toLowerCase(); if (!ip.includes(":")) return ip;
+  // kısaltılmış adres ("2001:db8::1") önce açılır; yoksa cihaz kısmı da anahtara karışırdı
+  const [a, b] = ip.split("::"), L = a ? a.split(":") : [], R = b ? b.split(":") : [];
+  const full = b === undefined ? L : [...L, ...Array(Math.max(0, 8 - L.length - R.length)).fill("0"), ...R];
+  return full.slice(0, 4).map(x => x.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+};
 const sha256 = async (s) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc(s))));
 const botLink = (env) => (env.APP_LINK || "https://t.me/sayacpuanbot/kpss").replace(/^(https:\/\/t\.me\/[^/?#]+).*$/, "$1");
 const code6 = () => { const a = new Uint32Array(1), lim = 4294967296 - (4294967296 % 900000);
@@ -330,6 +349,9 @@ async function cleanupLogins(env) {
     env.DB.prepare("DELETE FROM email_logins WHERE created < ?").bind(now - LOGIN_TTL),
     env.DB.prepare("DELETE FROM mail_log WHERE at < ?").bind(now - DAY),
     env.DB.prepare("DELETE FROM yt_log WHERE at < ?").bind(now - DAY),
+    env.DB.prepare("DELETE FROM kept WHERE at < ?").bind(now - KEEP_TTL),
+    env.DB.prepare("UPDATE kept SET loc_h = NULL, loc_at = NULL WHERE loc_at < ?").bind(now - LOC_COOLDOWN),
+    env.DB.prepare("UPDATE kept SET used_day = NULL, used_n = 0 WHERE used_day < ?").bind(trDay(now)),
   ]);
 }
 
@@ -339,7 +361,9 @@ async function cleanupLogins(env) {
    Aynı doğrulanmış e-posta Google ile de, kodla da gelse aynı hesaba girer. */
 const CONSENT_RE = /^\d{4}-\d{2}-\d{2}$/;   // kabul edilen Gizlilik Politikası sürümü (tarih)
 const CONSENT_MSG = "Devam etmek için Gizlilik Politikası'nı kabul etmelisin.";
-const MAIL_PER_DAY = 5, MAIL_GAP = 60000, MAIL_DAILY_CAP = 250;   // adres başı günde 5 kod (en az 1 dk arayla); toplam günde 250 (ücretsiz gönderim sınırı)
+// aynı bağlantıdan (IP) bir adrese günde 5, bir adrese toplam 10 kod (en az 1 dk arayla): başkası bir adresin hakkını tek başına bitiremez.
+// bir bağlantıdan günde 20 (mobil operatörde IP paylaşılır, daha düşük tutulmaz); toplam günde 250 (ücretsiz gönderim sınırı)
+const MAIL_PER_DAY = 5, MAIL_PER_ADDR = 10, MAIL_PER_IP = 20, MAIL_GAP = 60000, MAIL_DAILY_CAP = 250;
 const normEmail = (e) => String(e || "").trim().toLowerCase();
 const EMAIL_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,24}$/;
 const mailOn = (env) => !!(env.BREVO_KEY && env.MAIL_FROM);
@@ -372,11 +396,19 @@ async function verifyGoogle(env, tok) {
   return c;
 }
 // hesap: (sağlayıcı, kimlik) → kullanıcı kimliği (eksi sayı). Aynı doğrulanmış e-postanın diğer sağlayıcıdaki hesabına bağlanır.
+// Yeni hesabın kimliği rastgele değil, e-postadan (yoksa Google kimliğinden) gizli anahtarla türetilir: hesabını silip aynı adresle gelen
+// kişi aynı kimliği alır; engel, bildirim sonrası ayrılık ve koruma izi (kept) onun için de sürer.
+const stableUid = async (env, key) => -(parseInt((await sha256((env.WEBHOOK_SECRET || "") + ":uid:" + key)).slice(0, 13), 16) + 1);   // 52 bit: tam sayı olarak güvenli
 async function accountFor(env, prov, sub, email) {
   const q = () => env.DB.prepare("SELECT user_id FROM accounts WHERE prov = ?1 AND sub = ?2").bind(prov, sub).first();
   let r = await q();
   if (r) { if (email) await env.DB.prepare("UPDATE accounts SET email = ?1 WHERE prov = ?2 AND sub = ?3 AND email IS NOT ?1").bind(email, prov, sub).run(); return r.user_id; }
   let uid = email ? (await env.DB.prepare("SELECT user_id FROM accounts WHERE email = ? LIMIT 1").bind(email).first())?.user_id : null;
+  if (!uid) {
+    uid = await stableUid(env, email ? "mail:" + email : prov + ":" + sub);
+    // adres el değiştirmiş ve eski sahibi hesabını hâlâ kullanıyorsa (adresini değiştirmiş) iki kişi aynı hesaba düşmesin
+    if (await env.DB.prepare("SELECT 1 FROM accounts WHERE user_id = ?1 AND email IS NOT ?2 LIMIT 1").bind(uid, email || null).first()) uid = null;
+  }
   if (!uid) { const a = new Uint32Array(2); crypto.getRandomValues(a); uid = -((a[0] & 0xfffff) * 4294967296 + a[1] + 1); }
   await env.DB.prepare("INSERT INTO accounts (prov, sub, user_id, email, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT(prov, sub) DO NOTHING")
     .bind(prov, sub, uid, email || null, Date.now()).run();
@@ -393,7 +425,9 @@ async function issueSession(env, uid, consent, extra = {}) {
   ]);
   // acct: hesabın değişmez işareti (kimlik değil). Telefon başka hesabın verisini tutuyorsa uygulama onu siler.
   // hasData: hesapta kayıtlı veri var mı (yoksa ve telefon bu hesabın eski verisini tutuyorsa hesap silinmiştir → telefon da silinir)
-  const acct = (await sha256((env.WEBHOOK_SECRET || "") + ":acct:" + uid)).slice(0, 24);
+  // Google/e-posta: silip aynı adresle dönen kişi aynı kimliği alır; açılış zamanı katılır ki eski veriyi tutan ikinci telefon temizlensin
+  const born = uid < 0 ? ":" + ((await env.DB.prepare("SELECT MIN(created) c FROM accounts WHERE user_id = ?").bind(uid).first())?.c || 0) : "";
+  const acct = (await sha256((env.WEBHOOK_SECRET || "") + ":acct:" + uid + born)).slice(0, 24);
   const hasData = !!(await env.DB.prepare("SELECT 1 FROM kv WHERE user_id = ? LIMIT 1").bind(uid).first());
   return json({ token, acct, hasData, ...extra });
 }
@@ -516,18 +550,24 @@ async function loginApi(req, env, path) {
     const email = normEmail(body.email);
     if (email.length > 254 || !EMAIL_RE.test(email)) return err("Geçerli bir e-posta adresi yaz.", 400, { badEmail: true });
     if (!consent) return err(CONSENT_MSG, 400, { consent: true });
-    if (!localTest && !(await allowed(env.RL_LOGIN, "em:" + email))) return err(SLOW, 429, { slow: true });
-    const eh = await sha256("mail:" + email);   // gönderim kaydında adresin kendisi tutulmaz
-    const mine = await env.DB.prepare("SELECT COUNT(*) n, MAX(at) last FROM mail_log WHERE h = ?1 AND at > ?2").bind(eh, now - DAY).first();
+    // gönderim kaydında adresin ve IP'nin kendisi tutulmaz (gizli anahtarla özet, 1 gün)
+    const eh = await sha256((env.WEBHOOK_SECRET || "") + ":mail:" + email), ih = await sha256((env.WEBHOOK_SECRET || "") + ":ip:" + ipPrefix(req));
+    const mine = await env.DB.prepare("SELECT COUNT(*) n, MAX(at) last, COALESCE(SUM(ip = ?3), 0) here FROM mail_log WHERE h = ?1 AND at > ?2").bind(eh, now - DAY, ih).first();
     if (mine.last && now - mine.last < MAIL_GAP) return err("Kod az önce gönderildi. 1 dakika sonra tekrar dene.", 429, { slow: true, wait: true });
-    if (mine.n >= MAIL_PER_DAY) return err("Bu adrese bugün çok fazla kod gönderildi. Yarın tekrar dene.", 429, { slow: true });
+    if (mine.here >= MAIL_PER_DAY || mine.n >= MAIL_PER_ADDR) return err("Bu adrese bugün çok fazla kod gönderildi. Yarın tekrar dene.", 429, { slow: true });
+    const same = await env.DB.prepare("SELECT COUNT(*) n FROM mail_log WHERE ip = ?1 AND at > ?2").bind(ih, now - DAY).first();
+    if (!localTest && same.n >= MAIL_PER_IP) return err("Bu internet bağlantısından bugün çok fazla kod istendi. Başka bir bağlantıyla (mobil veri ya da Wi-Fi) dene ya da Telegram ile giriş yap.", 429, { slow: true });
     const all = await env.DB.prepare("SELECT COUNT(*) n FROM mail_log WHERE at > ?").bind(now - DAY).first();
     if (all.n >= MAIL_DAILY_CAP) return err("E-posta ile giriş bugün çok yoğun. Telegram ile giriş yapabilir ya da yarın tekrar deneyebilirsin.", 503);
     const nonce = rid(24), code = code6();
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO email_logins (nonce, email, code, created) VALUES (?, ?, ?, ?)").bind(nonce, email, code, now),
-      env.DB.prepare("INSERT INTO mail_log (h, at) VALUES (?, ?)").bind(eh, now),
-    ]);
+    // yukarıdaki kontroller açıklayıcı mesaj içindir; asıl sınır burada, sayım ve kayıt TEK işlemde (aynı anda gönderilen isteklerle aşılamaz)
+    const slot = await env.DB.prepare(`INSERT INTO mail_log (h, ip, at) SELECT ?1, ?2, ?3
+      WHERE NOT EXISTS (SELECT 1 FROM mail_log WHERE h = ?1 AND at > ?4)
+        AND (SELECT COUNT(*) FROM mail_log WHERE h = ?1 AND ip = ?2 AND at > ?5) < ?6 AND (SELECT COUNT(*) FROM mail_log WHERE h = ?1 AND at > ?5) < ?7
+        AND (SELECT COUNT(*) FROM mail_log WHERE ip = ?2 AND at > ?5) < ?8 AND (SELECT COUNT(*) FROM mail_log WHERE at > ?5) < ?9`)
+      .bind(eh, ih, now, now - MAIL_GAP, now - DAY, MAIL_PER_DAY, MAIL_PER_ADDR, localTest ? 1e9 : MAIL_PER_IP, MAIL_DAILY_CAP).run();
+    if (!slot.meta.changes) return err("Kod az önce gönderildi. 1 dakika sonra tekrar dene.", 429, { slow: true, wait: true });
+    await env.DB.prepare("INSERT INTO email_logins (nonce, email, code, created) VALUES (?, ?, ?, ?)").bind(nonce, email, code, now).run();
     if (!(await sendMail(env, email, code))) {
       await env.DB.prepare("DELETE FROM email_logins WHERE nonce = ?").bind(nonce).run();
       return err("E-posta gönderilemedi. Adresi kontrol edip tekrar dene.", 502);
@@ -641,11 +681,16 @@ async function api(req, env, url, ctx) {
     const c = v.card, ex = await env.DB.prepare("SELECT cid, hidden, photo FROM cards WHERE user_id = ? AND exam = ?").bind(uid, c.exam).first();
     if (ex?.hidden) return err("Kartın yönetici tarafından kaldırıldı.", 403);
     if (v.keep && !ex?.photo) return err("Bir fotoğraf ya da avatar seç.");
+    // hesabını silip geri gelen kişi: silmeden önceki kurallar sürer (ex'ten SONRA okunur: silmeyle aynı anda gelen istek arada kalmasın)
+    const kept = await getKept(env, uid);
+    if (!ex && (kept?.hidden || "").split(",").includes(c.exam)) return err("Bu sınavdaki kartın yönetici tarafından kaldırılmıştı. Yanlışlık olduysa bota /support yaz.", 403);
+    if (kept?.gender && kept.gender !== c.gender) return err("Cinsiyet sonradan değiştirilemez. Yanlışlık olduysa bota /support yaz.", 409, { genderLocked: true });
     // il/ilçe sık değiştirilemez (kullanıcı başına; kart silinip yeniden oluşturulsa da geçerli) —
     // yoksa kendi konumunu değiştirip kart sırasına bakarak başkalarının konumu tahmin edilebilirdi
     const loc = `${c.il}|${c.ilce}`;
-    if (user.loc && user.loc !== loc && user.loc_at && now - user.loc_at < LOC_COOLDOWN) {
-      const days = Math.ceil((LOC_COOLDOWN - (now - user.loc_at)) / DAY);
+    const locAt = user.loc ? (user.loc !== loc ? user.loc_at : 0) : kept?.loc_h && kept.loc_h !== await locHash(env, uid, loc) ? kept.loc_at : 0;
+    if (locAt && now - locAt < LOC_COOLDOWN) {
+      const days = Math.ceil((LOC_COOLDOWN - (now - locAt)) / DAY);
       return err(`İl/ilçeni ${days} gün sonra tekrar değiştirebilirsin.`, 429, { locLocked: true });
     }
     // cinsiyet bir kez seçilir, sonra değiştirilemez (biri kendini başka cinsiyette gösterip "sadece kızlar" kartlarına bakamasın).
@@ -654,6 +699,8 @@ async function api(req, env, url, ctx) {
     const g = (await env.DB.prepare("SELECT gender FROM users WHERE id = ?").bind(uid).first())?.gender;
     if (g !== c.gender)
       return err("Cinsiyet sonradan değiştirilemez. Yanlışlık olduysa bota /support yaz.", 409, { genderLocked: true });
+    // cinsiyet kilidi yöneticice açıldıysa kişinin diğer sınavlardaki kartları da yeni seçime uyar
+    if (!user.gender) await env.DB.prepare("UPDATE cards SET gender = ?1 WHERE user_id = ?2 AND gender IS NOT ?1").bind(c.gender, uid).run();
     if (user.loc !== loc) await env.DB.prepare("UPDATE users SET loc = ?, loc_at = ? WHERE id = ?").bind(loc, now, uid).run();
     await env.DB.prepare("UPDATE users SET gpref = ?1 WHERE id = ?2").bind(c.gpref, uid).run();
     if (ex) {
@@ -757,7 +804,7 @@ async function api(req, env, url, ctx) {
       // ücretsiz dönem: günlük sınır (sayım ve kayıt tek işlemde; aynı kart için eşzamanlı istekte hata yerine yok sayılır)
       const start = Date.parse(trDay() + "T00:00:00+03:00");
       const res = await env.DB.prepare(`INSERT OR IGNORE INTO reveals (viewer, cid, at) SELECT ?1, ?2, ?3
-        WHERE (SELECT COUNT(*) FROM reveals WHERE viewer = ?1 AND at >= ?4) < ?5`).bind(uid, card.cid, now, start, freeDaily(env)).run();
+        WHERE (SELECT COUNT(*) FROM reveals WHERE viewer = ?1 AND at >= ?4) < ?5`).bind(uid, card.cid, now, start, freeDaily(env) - await freeUsedBefore(env, uid)).run();
       const now2 = await env.DB.prepare("SELECT 1 FROM reveals WHERE viewer = ? AND cid = ?").bind(uid, card.cid).first();
       if (res.meta.changes || now2) {
         if (res.meta.changes) await later(notifyOwner(env, card, now));   // yeni açıldı (tekrar bakmada mesaj gitmez); cevap bekletilmez
@@ -897,11 +944,22 @@ async function kvSet(env, uid, body) {
   return json({ ok: true });
 }
 // hesabı sil: kişinin bütün verileri. Kalanlar: ödeme kayıtları (yasal saklama), başkalarının hakkındaki bildirim kayıtları
-// (kişinin YAPTIĞI bildirimler silinir; HAKKINDAKİLER güvenlik için kalır) ve engellenmişse engel kaydı (yeniden gelip
-// engeli aşamasın: sadece kimlik + engel işareti kalır)
+// (kişinin YAPTIĞI bildirimler silinir; HAKKINDAKİLER güvenlik için kalır), engellenmişse engel kaydı (yeniden gelip
+// engeli aşamasın: sadece kimlik + engel işareti kalır) ve Buddy kartı olmuşsa koruma izi (kept, en fazla 1 yıl)
 async function deleteAccount(env, uid) {
   const u = await getUser(env, uid);
+  const daily = u && isFree(env) && freeDaily(env) > 0, before = daily ? await freeUsedBefore(env, uid) : 0;
   await env.DB.batch([
+    // kaldırılmış kartlar ve bugün açılanlar silmeyle AYNI işlemde okunur (arada değişen kaçmasın). Yeni bilgi yoksa eski iz korunur
+    env.DB.prepare(`INSERT INTO kept (h, gender, loc_h, loc_at, hidden, used_day, used_n, at)
+      SELECT ?1, ?3, ?4, ?5, (SELECT group_concat(exam) FROM cards WHERE user_id = ?2 AND hidden = 1), ?6, ?7 + (SELECT COUNT(*) FROM reveals WHERE viewer = ?2 AND at >= ?9), ?8
+      WHERE ?3 IS NOT NULL OR EXISTS (SELECT 1 FROM cards WHERE user_id = ?2 AND hidden = 1)
+      ON CONFLICT(h) DO UPDATE SET gender = COALESCE(excluded.gender, gender), at = excluded.at,
+        loc_h = CASE WHEN excluded.loc_h IS NULL THEN loc_h ELSE excluded.loc_h END, loc_at = CASE WHEN excluded.loc_h IS NULL THEN loc_at ELSE excluded.loc_at END,
+        hidden = CASE WHEN excluded.hidden IS NULL THEN hidden WHEN hidden IS NULL THEN excluded.hidden ELSE hidden || ',' || excluded.hidden END,
+        used_n = CASE WHEN used_day IS excluded.used_day THEN MAX(used_n, excluded.used_n) ELSE excluded.used_n END, used_day = excluded.used_day`)
+      .bind(await keptHash(env, uid), uid, u?.gender || null, u?.loc ? await locHash(env, uid, u.loc) : null, u?.loc ? u.loc_at : null, daily ? trDay() : null, before, Date.now(),
+        daily ? Date.parse(trDay() + "T00:00:00+03:00") : Number.MAX_SAFE_INTEGER),
     env.DB.prepare("DELETE FROM cards WHERE user_id = ?").bind(uid),
     env.DB.prepare("DELETE FROM reveals WHERE viewer = ?").bind(uid),
     env.DB.prepare("DELETE FROM skips WHERE viewer = ?").bind(uid),
@@ -919,9 +977,10 @@ async function deleteAccount(env, uid) {
     // davet ettiği kişilerdeki "davet eden" bağı kopar (tekrar gelirse eski davetler ona sayılmaz)
     env.DB.prepare("UPDATE users SET ref_by = NULL WHERE ref_by = ?").bind(uid),
     ...(u?.ref_by ? [env.DB.prepare("INSERT OR IGNORE INTO gone (h, at) VALUES (?, ?)").bind(await goneHash(env, uid), Date.now())] : []),
-    u?.banned ? env.DB.prepare(`UPDATE users SET first_seen = 0, credits = 0, purchases = 0, ref_by = NULL, ref_ok = 0, ref_count = 0, ref_rewarded = 0, ref_code = NULL,
-        terms_at = NULL, loc = NULL, loc_at = NULL, gender = NULL, gpref = 'all', notified_at = NULL, adult_at = NULL WHERE id = ?`).bind(uid)
-      : env.DB.prepare("DELETE FROM users WHERE id = ?").bind(uid),
+    // engel işareti silme anında okunur: silerken gelen engel kaybolmasın
+    env.DB.prepare(`UPDATE users SET first_seen = 0, credits = 0, purchases = 0, ref_by = NULL, ref_ok = 0, ref_count = 0, ref_rewarded = 0, ref_code = NULL,
+        terms_at = NULL, loc = NULL, loc_at = NULL, gender = NULL, gpref = 'all', notified_at = NULL, adult_at = NULL WHERE id = ? AND banned = 1`).bind(uid),
+    env.DB.prepare("DELETE FROM users WHERE id = ? AND banned = 0").bind(uid),
   ]);
 }
 
@@ -949,9 +1008,9 @@ async function adminChat(env) {
 }
 const ADMIN_CMDS = [
   { command: "yardim", description: "Yönetici komutları" }, { command: "istatistik", description: "Kullanıcı / kart / ödeme sayıları" },
-  { command: "cevap", description: "Destek cevabı: /cevap KULLANICI mesaj" }, { command: "odemeler", description: "Son ödemeler" },
+  { command: "cevap", description: "Destek cevabı: /cevap KULLANICI mesaj" }, { command: "izsil", description: "Cinsiyet kilidini ya da kaldırılan kartı aç" }, { command: "odemeler", description: "Son ödemeler" },
   { command: "iade", description: "Ödeme iadesi: /iade ODEME_KIMLIGI" } ];
-const ADMIN_HELP = "Komutlar:\n/istatistik — sayılar\n/cevap KULLANICI mesaj — destek mesajına cevap\n/odemeler — son ödemeler\n/iade ODEME_KIMLIGI — iade\n\nBildirimlerdeki düğmelerle kartı kaldırabilir ya da kullanıcıyı engelleyebilirsin.";
+const ADMIN_HELP = "Komutlar:\n/istatistik — sayılar\n/cevap KULLANICI mesaj — destek mesajına cevap\n/izsil KULLANICI cinsiyet — cinsiyet kilidini aç\n/izsil KULLANICI kart — kaldırılan kartı geri aç\n/odemeler — son ödemeler\n/iade ODEME_KIMLIGI — iade\n\nBildirimlerdeki düğmelerle kartı kaldırabilir ya da kullanıcıyı engelleyebilirsin.";
 
 async function adminCmd(env, c, rest, arg, to) {
   if (c === "/yardim" || c === "/help") await send(env, to, ADMIN_HELP);
@@ -962,6 +1021,18 @@ async function adminCmd(env, c, rest, arg, to) {
         await send(env, to, r.ok ? "Gönderildi." : "⚠️ Gönderilemedi: " + escH(r.description || "bilinmeyen hata") + "\nKişi botu engellemiş ya da kimlik yanlış olabilir.");
       }
       else await send(env, to, "Kullanım: /cevap KULLANICI_ID mesaj");
+  } else if (c === "/izsil") {
+      // yanlışlık düzeltme: hem duran hesapta hem silinip dönülende (koruma izi) çalışır; ikisi ayrı ki biri diğerini farkında olmadan açmasın
+      const [who, what] = rest, id = +who;
+      if (!/^-?\d{1,16}$/.test(who || "") || !["cinsiyet", "kart"].includes(what)) return void await send(env, to,
+        "Kullanım:\n/izsil KULLANICI_ID cinsiyet — cinsiyetini yeniden seçebilir\n/izsil KULLANICI_ID kart — kaldırılan kartları geri açılır\nKullanıcı engelini kaldırmaz.");
+      const h = await keptHash(env, id);
+      const r = await env.DB.batch(what === "cinsiyet"
+        ? [env.DB.prepare("UPDATE kept SET gender = NULL WHERE h = ? AND gender IS NOT NULL").bind(h), env.DB.prepare("UPDATE users SET gender = NULL WHERE id = ? AND gender IS NOT NULL").bind(id)]
+        : [env.DB.prepare("UPDATE kept SET hidden = NULL WHERE h = ? AND hidden IS NOT NULL").bind(h), env.DB.prepare("UPDATE cards SET hidden = 0 WHERE user_id = ? AND hidden = 1").bind(id)]);
+      const banned = (await getUser(env, id))?.banned ? "\n⚠️ Bu kullanıcı engelli; engel sürüyor." : "";
+      await send(env, to, (!r[0].meta.changes && !r[1].meta.changes ? "Bu kişi için böyle bir kayıt bulunamadı."
+        : what === "cinsiyet" ? "Cinsiyet kilidi açıldı. Kişi kartını yeniden kaydederken cinsiyetini seçebilir." : "Kaldırılan kart kaydı temizlendi. Kartı duruyorsa geri açıldı, hesabını sildiyse yeniden oluşturabilir.") + banned);
   } else if (c === "/iade") {
       const pay = await env.DB.prepare("SELECT * FROM payments WHERE charge_id = ?").bind(arg).first();
       if (!pay) await send(env, to, "Ödeme bulunamadı. Kullanım: /iade ODEME_KIMLIGI");
@@ -1063,7 +1134,7 @@ async function telegramUpdate(req, env) {
       let text = "Vazgeçildi. Hesabın silinmedi.";
       if (cq.message?.chat?.type !== "private") text = "Geçersiz.";
       else if (hs[1] === "hsil" && !(Date.now() - (+hs[2] || 0) < LOGIN_TTL)) text = "Bu onayın süresi doldu. Hesabını silmek için tekrar /hesabisil yaz.";
-      else if (hs[1] === "hsil") { await deleteAccount(env, cq.from.id); text = "✅ Hesabın ve sunucudaki bütün verilerin silindi."; }
+      else if (hs[1] === "hsil") { await deleteAccount(env, cq.from.id); text = "✅ Hesabın ve sunucudaki verilerin silindi. Kuralların aşılmaması için saklanan küçük kayıtlar Hesap silme bilgisi sayfasında yazıyor."; }
       await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
       if (cq.message) await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text });
       return new Response("ok");
@@ -1164,7 +1235,7 @@ async function telegramUpdate(req, env) {
         }
       }
     } else if (c === "/hesabisil") {
-      await send(env, uid, "🗑 <b>Hesabı sil</b>\n\nBuddy kartların, hakların, davetlerin, açtığın kartlar ve Play Store uygulamasındaki verilerin (sayaç, denemeler, konular, plan) <b>kalıcı olarak silinir</b>. Geri alınamaz.\n\nTelegram içindeki uygulamada telefonuna ve Telegram bulutuna kaydedilen verileri de silmek için uygulamada ⚙️ Ayarlar → Hesabı sil'i kullan.",
+      await send(env, uid, "🗑 <b>Hesabı sil</b>\n\nBuddy kartların, hakların, davetlerin, açtığın kartlar ve Play Store uygulamasındaki verilerin (sayaç, denemeler, konular, plan) <b>kalıcı olarak silinir</b>. Geri alınamaz. Kuralların aşılmaması için birkaç küçük kayıt kalır (Ayarlar → Hesap silme bilgisi).\n\nTelegram içindeki uygulamada telefonuna ve Telegram bulutuna kaydedilen verileri de silmek için uygulamada ⚙️ Ayarlar → Hesabı sil'i kullan.",
         { reply_markup: { inline_keyboard: [[{ text: "🗑 Evet, hesabımı sil", callback_data: "hsil:" + Date.now() }], [{ text: "Vazgeç", callback_data: "hsilx" }]] } });
     } else if (c === "/cikis") {
       const r = await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid).run();

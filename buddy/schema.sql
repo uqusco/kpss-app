@@ -62,6 +62,12 @@ CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
 CREATE TABLE IF NOT EXISTS kv (user_id INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, k));
 -- silinen hesaplardan davetle gelmiş olanların özeti (gizli anahtarla; Telegram kimliği açık saklanmaz): tekrar davet sayılmasın
 CREATE TABLE IF NOT EXISTS gone (h TEXT PRIMARY KEY, at INTEGER NOT NULL);
+-- hesabını silen kişinin koruma izi: silip geri gelerek kaldırılan kart, cinsiyet, il/ilçe beklemesi ve günlük hak kuralları aşılmasın.
+-- h ve loc_h gizli anahtarla özettir (kimlik ve il/ilçe açık saklanmaz); en fazla 1 yıl, il/ilçe izi 7 gün, günlük hak izi gün sonuna kadar
+CREATE TABLE IF NOT EXISTS kept (h TEXT PRIMARY KEY, gender TEXT, loc_h TEXT, loc_at INTEGER, hidden TEXT, used_day TEXT, used_n INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS kept_at ON kept (at);
+CREATE INDEX IF NOT EXISTS kept_loc ON kept (loc_at);
+CREATE INDEX IF NOT EXISTS kept_used ON kept (used_day);
 
 -- Google ve e-posta ile giriş (Telegram dışı) + Gizlilik Politikası kabul kaydı
 CREATE TABLE IF NOT EXISTS accounts (prov TEXT NOT NULL, sub TEXT NOT NULL, user_id INTEGER NOT NULL, email TEXT, created INTEGER NOT NULL, PRIMARY KEY (prov, sub));
@@ -69,10 +75,11 @@ CREATE INDEX IF NOT EXISTS accounts_user ON accounts (user_id);
 CREATE INDEX IF NOT EXISTS accounts_email ON accounts (email);
 CREATE TABLE IF NOT EXISTS email_logins (nonce TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL, created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS email_logins_created ON email_logins (created);
--- gönderilen kodların kaydı (adres yerine gizli özeti): adres başı / günlük gönderim sınırı için, 1 gün sonra silinir
-CREATE TABLE IF NOT EXISTS mail_log (h TEXT NOT NULL, at INTEGER NOT NULL);
+-- gönderilen kodların kaydı (adres ve IP yerine gizli özetleri): adres başı / bağlantı başı / günlük gönderim sınırı için, 1 gün sonra silinir
+CREATE TABLE IF NOT EXISTS mail_log (h TEXT NOT NULL, at INTEGER NOT NULL, ip TEXT);
 CREATE INDEX IF NOT EXISTS mail_log_h ON mail_log (h, at);
 CREATE INDEX IF NOT EXISTS mail_log_at ON mail_log (at);
+CREATE INDEX IF NOT EXISTS mail_log_ip ON mail_log (ip, at);
 CREATE TABLE IF NOT EXISTS consents (user_id INTEGER PRIMARY KEY, ver TEXT NOT NULL, at INTEGER NOT NULL);
 
 -- YouTube oynatma listesi okuma sayacı (kişi başı günlük sınır için; 1 gün sonra silinir)
