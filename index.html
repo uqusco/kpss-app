@@ -2846,7 +2846,7 @@ function bRenderForm(){
     <label class="lbl">📍 İl ve ilçe</label>
     <div class="grid2"><select data-f="il">${bOpt(cities, f.il, "İl")}</select><select data-f="ilce" ${f.il ? "" : "disabled"}>${bOpt(ilceler, f.ilce, "İlçe")}</select></div>
     <div class="hint">Sadece sana yakın kişileri önce göstermek için kullanılır, kimseye gösterilmez. Bütün kartlarında aynıdır; güvenlik için 7 günde bir değiştirilebilir.</div>
-    <label class="check" style="margin-top:14px"><input type="checkbox" id="bConsent" ${f.consent ? "checked" : ""}> <span>Kartımı yayınla. Kartımı açanlar fotoğrafımı ve kullanıcı adımı görebilir. Kart bilgilerimin <a href="#" onclick="event.preventDefault();event.stopPropagation();openDoc('aydinlatma')" style="color:var(--link)">Aydınlatma Metni</a>'nde anlatıldığı şekilde (yurt dışındaki sunucularda saklanması dahil) işlenmesine açık rıza veriyorum.</span></label>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="bCardOk" ${f.consent ? "checked" : ""}> <span>Kartımı yayınla. Kartımı açanlar fotoğrafımı ve kullanıcı adımı görebilir. Kart bilgilerimin <a href="#" onclick="event.preventDefault();event.stopPropagation();openDoc('aydinlatma')" style="color:var(--link)">Aydınlatma Metni</a>'nde anlatıldığı şekilde (yurt dışındaki sunucularda saklanması dahil) işlenmesine açık rıza veriyorum.</span></label>
     <div class="err" id="bFormErr">${esc(B.err)}</div>
     ${mine ? `<div class="grid2" style="margin-top:12px"><button class="ghost" onclick="B.form=null;B.err='';bMineView()">Vazgeç</button><button id="bSave" onclick="bSave()">Kaydet</button></div>`
       : `<button id="bSave" style="width:100%;margin-top:12px" onclick="bSave()">Kartımı yayınla</button>`}</div>`;
@@ -2869,7 +2869,7 @@ function bRenderForm(){
     if (b.dataset.p === "photo") f.avatar = "";
     bRenderPic();
   });
-  bConsent.onchange = () => { f.consent = bConsent.checked; };
+  bCardOk.onchange = () => { f.consent = bCardOk.checked; };
 }
 function bRenderPic(){
   const f = B.form, usePhoto = !f.avatar;
